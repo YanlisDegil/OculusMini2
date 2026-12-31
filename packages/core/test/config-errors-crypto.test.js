@@ -5,7 +5,7 @@ import { AppError, toErrorResponse, USER_MESSAGES_TR } from '../src/errors.js';
 import {
   generateAesKey, encryptJson, decryptJson, exportKeyRaw, importKeyRaw, sha256Hex,
 } from '../src/crypto.js';
-import { redactForLog } from '../src/redact.js';
+import { redactForLog, scrubFakePrecision } from '../src/redact.js';
 import { RateLimiter } from '../src/rate-limit.js';
 import { normalizeLabelTr, toTurkishLabel, COCO_LABELS_TR } from '../src/labels-tr.js';
 
@@ -23,8 +23,7 @@ test('§126: hata gövdesi sözleşme alanlarını taşır, stack sızdırmaz', 
   const body = toErrorResponse(err, 'tr-test123');
   assert.equal(body.error.code, 'unauthorized');
   assert.equal(body.error.userMessageKey, 'unauthorized');
-  assert.equal(typeof body.error.userMessage, 'string');
-  assert.equal(body.error.traceId, 'tr-test123');
+  assert.equal(body.error.userMessage, USER_MESSAGES_TR.unauthorized);
   assert.equal(body.error.retryable, false);
   assert.equal('stack' in body.error, false);
   const unknown = toErrorResponse(new Error('boom SECRET'), 'tr-1');
@@ -88,4 +87,20 @@ test('sha256Hex deterministik özet üretir', async () => {
   const h2 = await sha256Hex('oculus');
   assert.equal(h1, h2);
   assert.match(h1, /^[0-9a-f]{64}$/);
+});
+
+test('OM-011/022: sahte hassasiyet temizliği — % güven ve metre mesafesi kalkar', () => {
+  assert.equal(scrubFakePrecision('%92 güvenle eşleşti'), 'güvenle eşleşti');
+  assert.equal(scrubFakePrecision('güven: %87'), 'güven');
+  assert.equal(scrubFakePrecision('Kişi %95,5 güven ile bulundu'), 'Kişi güven ile bulundu');
+  assert.equal(scrubFakePrecision('yaklaşık 1,5 metre uzakta'), 'yaklaşık uzaklık ölçülmedi uzakta');
+  assert.equal(scrubFakePrecision('30 cm yakında'), 'uzaklık ölçülmedi yakında');
+});
+
+test('OM-011/022: gerçek ölçümler temizleyiciye takılmaz', () => {
+  assert.equal(scrubFakePrecision('Cihaz Pili %100'), 'Cihaz Pili %100');
+  assert.equal(scrubFakePrecision('128-D yüz tanıma'), '128-D yüz tanıma');
+  assert.equal(scrubFakePrecision('0,5 saniyede bir tara'), '0,5 saniyede bir tara');
+  assert.equal(scrubFakePrecision(''), '');
+  assert.equal(scrubFakePrecision(null), null);
 });

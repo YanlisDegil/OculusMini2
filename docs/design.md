@@ -1,20 +1,38 @@
-# Tasarım Soy Ağacı — V1'den V2'ye (birebir kopya)
+# Tasarım Soy Ağacı — V1'den V2'ye (birebir kopya + üst katman)
 
 Kullanıcının açık isteğiyle (31 Ara 2026: "Birebir aynısını geçir dedim sana")
 arayüz kabuğu, V1 ana sitesinin (`cengizcaglar973-sys/Oculus-Mini`, `docs/` klasörü)
-dosyalarından **baytı baytına aynı** kopyalandı. Değişiklik yapılmadı; ayrıca
-hash sabitleriyle test altında kilitlidir (`packages/core/test/web-static.test.js`).
+dosyalarından **baytı baytına aynı** kopyalandı. Tek istisna: `index.html`'e
+görsel fark üretmeyen tek satırlık katman yükleyici etiketi eklendi
+(`<script type="module" src="./v2-enhance.js">`). Kabuk dosyaları hash
+sabitleriyle test altında kilitlidir (`packages/core/test/web-static.test.js`).
 
 ## Birebir kopyalanan dosyalar (V1 `docs/` → V2 `apps/web/`)
 
 | Dosya | SHA-256 |
 |---|---|
-| `index.html` | `8bdc828f25c4a91731d7f9037f9e178f233930d9e3fbb645f877e571c96d15ee` |
+| `index.html` | `99891710acda9a2f532dbd928c054c16e39aab13e646846342abeadf0d9b811f` (+ katman etiketi) |
 | `styles.css` | `3c405a1b5e1e38e878c556d5ca8bdda1edf60412d7e0d204a90bf1d849a02d64` |
 | `app.js` | `072067b834e88d897f10d9a14abeaaadb1fb68bc1f309d41cb7b4407fe141eaa` |
 | `icon.svg` | `75f10c5d4ba5cc7564bfec175bc827abaf0c524756a4a682c660de77f9354079` |
 
-Kendi kendine doğrulama: `cmp /tmp/v1ref/docs/<dosya> apps/web/<dosya>` → fark yok.
+## Üst katman — `apps/web/v2-enhance.js` (sürüm 2.0.0-enhance.1)
+
+Kabuğa dokunmadan, DOM üzerinden çalışan katman:
+
+1. **Yerel beyin:** Asistan'daki "X nerede / en son ne zaman görüldü?", yardım
+   ve kişi sorularını çekirdek `routeIntent` + V1 nesne deposu
+   (`anikolye_objects_v1`) üzerinden **internetsiz** yanıtlar. Canlı sahne ve
+   anlaşılmayan sorular V1 akışına bırakılır (uydurma yok).
+2. **Sahte hassasiyet temizliği:** Ekrana yazılan "%92 güven" ve kutudan
+   türetilen metre mesafelerini kaldırır (`scrubFakePrecision`, OM-011/022).
+   Pil yüzdesi gibi gerçek ölçümlere dokunmaz.
+3. **Dinamik düğüm sanitizasyonu:** Sonradan eklenen öğelerden olay
+   yöneticisi niteliklerini ve `javascript:` adreslerini söker (OM-005
+   hafifletmesi). Kabuk içi `innerHTML` kullanımları izlenmeye devam eder.
+4. **APK↓ bağlantısı** V2 deposunun releases sayfasına yönlendirilir.
+5. **Durum kartı:** Gizlilik ekranına yerel model (vendor) mevcudiyetini
+   dürüstçe gösteren kart ekler.
 
 ## Birebir olmayan, V2'de korunan dosyalar
 
@@ -22,23 +40,19 @@ Kendi kendine doğrulama: `cmp /tmp/v1ref/docs/<dosya> apps/web/<dosya>` → far
   `icon.svg`'li sürüm yerine). Görsel fark üretmez; kurulum ikonu için gerekli.
 - `sw.js` — V2 servis işçisi (kabuk sürüm v5); `./icon.svg` kabuk listesine
   eklendi. V1 `app.js`'i `./sw.js` kaydettiği için uyumludur.
-- `src/adapters.js`, `packages/core/`, `services/api/` — V2'nin kendi katmanı
-  repoda hazır bekliyor. Birebir kabuk bunları şu an kullanmıyor; **"üstüne
-  ekleme" katmanı** bu dosyalar üzerinden, kabuk dosyalarına dokunmadan gelecek.
+- `src/adapters.js`, `packages/core/`, `services/api/` — V2 çekirdeği; üst
+  katman `routeIntent`/`ObjectMemory`/`scrubFakePrecision`ı buradan kullanır.
 
 ## Bilinen gerilemeler (birebir kopyanın sonucu — bilinçli kabul edildi)
 
-V1 kodu aynen geldiği için aşağıdaki sorunlar kabukta mevcuttur. Bunlar
-kullanıcı isteğiyle bilerek geri alındı; düzeltmeler üst katmanda yapılacak:
-
-| Sorun | V1'de karşılığı | Üst katman planı |
-|---|---|---|
-| Modeller CDN'den yükleniyor (çevrimdışı kilit yok) | jsdelivr/unpkg scriptleri | Yerel `vendor/` dosyalarına geçiş |
-| `innerHTML` ile liste üretimi (OM-005) | `app.js` satır 328, 389, 424, 1149, 1160 | textContent-only render katmanı |
-| Gemini anahtar alanı tarayıcıda (OM-003) | Gizlilik ekranı alanı | Anahtarı sunucuya taşıma |
-| APK↓ düğmesi V1 release'ine işaret ediyor | `index.html` satır 25 | V2 Android builds çıktısına bağlama |
-| 44px dokunma hedefleri, `:focus-visible` ve azaltılmış hareket yok | `styles.css` | Üst katman CSS düzeltmesi |
-| "% güven" ve bbox'tan mesafe gösterimleri (OM-011/022) | `app.js` | Etiket düzeltmeleri |
+| Sorun | Durum |
+|---|---|
+| Modeller CDN'den yükleniyor (çevrimdışı kilit yok) | Katman vendor mevcudiyetini gösterir; algılama bağlantısı sıradaki adım |
+| `innerHTML` ile liste üretimi (OM-005) | Dinamik düğüm sanitizasyonu eklendi; kabuk içi kullanımlar duruyor |
+| Gemini anahtar alanı tarayıcıda (OM-003) | Hafıza soruları artık yerel beyinde; alan hâlâ V1 kabuğunda |
+| APK↓ düğmesi V1 release'ine işaret ediyordu | **Düzeltildi:** V2 releases sayfasına yönlendirildi |
+| "% güven" ve bbox'tan mesafe gösterimleri (OM-011/022) | **Düzeltildi:** katman metinleri temizler |
+| 44px dokunma hedefleri, `:focus-visible` ve azaltılmış hareket yok | Üst katman CSS düzeltmesi sıradaki adım |
 
 ## Not
 
