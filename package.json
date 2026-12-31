@@ -1,0 +1,19 @@
+{
+  "name": "oculus-mini-2",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Oculus Mini 2 — kamera ile nesne tanıma, son-görülme hafızası ve Türkçe sesli asistan (yerel öncelikli, gizlilik varsayılan)",
+  "license": "AGPL-3.0-only",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test packages/core/test/*.test.js services/api/test/*.test.js",
+    "fetch-models": "node scripts/fetch-models.mjs",
+    "check-models": "node scripts/fetch-models.mjs --check",
+    "check-secrets": "node scripts/check-secrets.mjs",
+    "check-dims": "node scripts/check-dims.mjs",
+    "benchmark": "node scripts/benchmark.mjs",
+    "dev": "node scripts/dev.mjs",
+    "api": "node services/api/server.js"
+  }
+}

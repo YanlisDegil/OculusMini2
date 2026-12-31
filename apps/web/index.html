@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="tr" data-font="m">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oculus Mini 2 — Çevrenizi anlatan, eşyalarınızı hatırlayan yardımcı</title>
+<meta name="description" content="Oculus Mini 2: kamera ile nesneleri algılayıp kısa Türkçe sesli açıklamalar sunan, eşyaların son görüldüğü zamanı hatırlatan yerel öncelikli yardımcı. Tıbbi cihaz değildir.">
+<meta name="theme-color" content="#0b1220">
+<link rel="icon" href="./icons/icon-192.png" type="image/png">
+<link rel="manifest" href="./manifest.json">
+<script type="importmap">
+{
+  "imports": {
+    "@vladmandic/face-api": "./vendor/face-api.esm.js",
+    "@tensorflow/tfjs": "./vendor/tfjs.esm.js"
+  }
+}
+</script>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<a class="skip-link" href="#main">İçeriğe geç</a>
+<header class="app-header">
+  <img class="logo" src="./icons/icon-192.png" alt="" width="48" height="48">
+  <div class="header-text">
+    <h1>Oculus Mini 2</h1>
+    <p class="tagline">Çevrenizi sesli anlatır, eşyalarınızı hatırlar.</p>
+  </div>
+  <p class="status-pill" id="headerStatus" role="status">Başlatılıyor…</p>
+</header>
+
+<nav class="tab-bar" aria-label="Ana bölümler">
+  <div role="tablist" aria-label="Bölümler">
+    <button role="tab" id="tab-home" aria-controls="panel-home" aria-selected="true" data-panel="panel-home">Ana Görünüm</button>
+    <button role="tab" id="tab-camera" aria-controls="panel-camera" aria-selected="false" tabindex="-1" data-panel="panel-camera">Canlı Kamera</button>
+    <button role="tab" id="tab-assistant" aria-controls="panel-assistant" aria-selected="false" tabindex="-1" data-panel="panel-assistant">Asistan</button>
+    <button role="tab" id="tab-memory" aria-controls="panel-memory" aria-selected="false" tabindex="-1" data-panel="panel-memory">Nesne Hafızası</button>
+    <button role="tab" id="tab-people" aria-controls="panel-people" aria-selected="false" tabindex="-1" data-panel="panel-people">İzinli Kişiler</button>
+    <button role="tab" id="tab-devices" aria-controls="panel-devices" aria-selected="false" tabindex="-1" data-panel="panel-devices">Cihazlar</button>
+    <button role="tab" id="tab-privacy" aria-controls="panel-privacy" aria-selected="false" tabindex="-1" data-panel="panel-privacy">Gizlilik</button>
+    <button role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1" data-panel="panel-settings">Ayarlar</button>
+    <button role="tab" id="tab-diag" aria-controls="panel-diag" aria-selected="false" tabindex="-1" data-panel="panel-diag">Tanılama</button>
+  </div>
+</nav>
+
+<main id="main">
+  <p id="announcer" class="visually-hidden" aria-live="polite"></p>
+
+  <!-- ANA GÖRÜNÜM -->
+  <section role="tabpanel" id="panel-home" aria-labelledby="tab-home" tabindex="0">
+    <h2>Ana Görünüm</h2>
+    <div class="card-grid">
+      <article class="card"><h3>Kamera</h3><p id="homeCameraStatus">Kapalı</p></article>
+      <article class="card"><h3>Nesne algılama modeli</h3><p id="homeModelStatus">Kontrol ediliyor…</p></article>
+      <article class="card"><h3>Tarama hızı (ölçülen)</h3><p id="homeFps">—</p><p class="hint" id="homeScanAge">Henüz tarama yapılmadı.</p></article>
+      <article class="card"><h3>Bağlantı</h3><p id="homeApiStatus">Yerel mod (sunucusuz çalışır)</p></article>
+    </div>
+    <div class="big-actions">
+      <button class="btn btn-hero" id="btnToggleScanHero" type="button">Taramayı Başlat</button>
+      <button class="btn btn-hero" id="btnAskHero" type="button">Asistana Sor</button>
+    </div>
+    <h3>Son görülenler</h3>
+    <ul id="homeLastSeen" class="plain-list"><li>Henüz kayıt yok. Taramayı başlatın veya Nesne Hafızası bölümünden el ile kayıt ekleyin.</li></ul>
+    <p class="hint">Oculus Mini 2 tıbbi tanı cihazı değildir; baston, rehber köpek veya refakatçi yerine geçmez. "Son görüldü" bilgisi, nesnenin şu anda orada olduğu anlamına gelmez.</p>
+  </section>
+
+  <!-- CANLI KAMERA -->
+  <section role="tabpanel" id="panel-camera" aria-labelledby="tab-camera" tabindex="0" hidden>
+    <h2>Canlı Kamera</h2>
+    <div class="field-row">
+      <label for="sourceSelect">Görüntü kaynağı</label>
+      <select id="sourceSelect">
+        <option value="local">Bu cihazın kamerası</option>
+        <option value="bridge">Telefon köprüsü (WebRTC)</option>
+        <option value="ip">IP kamera / görüntü adresi</option>
+        <option value="demo">Simülasyon kaynağı (test)</option>
+      </select>
+      <label for="detectorSelect">Algılayıcı</label>
+      <select id="detectorSelect">
+        <option value="yolo">YOLO11n — yerel model</option>
+        <option value="demo">Simülasyon algılayıcı (test amaçlı)</option>
+      </select>
+    </div>
+    <div class="field-row" id="ipRow" hidden>
+      <label for="ipUrl">Görüntü adresi (MJPEG veya JPEG)</label>
+      <input id="ipUrl" type="url" inputmode="url" placeholder="https://…">
+    </div>
+    <div class="video-wrap">
+      <video id="video" playsinline muted autoplay aria-label="Kamera görüntüsü"></video>
+      <img id="ipImg" alt="IP kamera görüntüsü" hidden>
+      <canvas id="demoCanvas" width="640" height="480" aria-label="Simülasyon görüntüsü" hidden></canvas>
+      <canvas id="overlay" aria-hidden="true"></canvas>
+      <span class="sim-badge" id="simBadge" hidden>SİMÜLASYON — gerçek algılama değil</span>
+      <span class="cloud-indicator" id="cloudIndicator" hidden>● Kare buluta gönderiliyor…</span>
+    </div>
+    <p id="cameraStatus" role="status">Kamera kapalı. Başlatmak için "Taramayı Başlat" düğmesine basın.</p>
+    <div class="big-actions">
+      <button class="btn btn-primary" id="btnStartCam" type="button">Taramayı Başlat</button>
+      <button class="btn" id="btnStopCam" type="button" disabled>Durdur</button>
+      <button class="btn" id="btnSpeakScene" type="button">Sahneyi Sesli Anlat</button>
+      <button class="btn btn-warn" id="btnCloudFrame" type="button" disabled>Kareyi Bulutla İncele (onaylı)</button>
+    </div>
+    <p class="hint" id="cloudHint">Bulut incelemesi varsayılan kapalıdır. Açmak için Gizlilik bölümünden izin verin; kare ancak düğmeye bastığınızda gönderilir, tarama sırasında otomatik gönderim yapılmaz.</p>
+    <h3>Görüntüdeki nesneler</h3>
+    <p id="sceneSummary" aria-live="off">Tarama başlamadı.</p>
+    <ul id="trackList" class="plain-list"></ul>
+  </section>
+
+  <!-- ASİSTAN -->
+  <section role="tabpanel" id="panel-assistant" aria-labelledby="tab-assistant" tabindex="0" hidden>
+    <h2>Asistan</h2>
+    <div id="chatLog" class="chat-log" aria-label="Sohbet geçmişi"></div>
+    <div class="quick-row" aria-label="Hızlı sorular">
+      <button class="btn btn-chip" type="button" data-q="Görüntüde ne var?">Görüntüde ne var?</button>
+      <button class="btn btn-chip" type="button" data-q="Anahtarı en son ne zaman gördün?">Anahtarı en son ne zaman gördün?</button>
+      <button class="btn btn-chip" type="button" data-q="Bana yardım et">Bana yardım et</button>
+    </div>
+    <form id="chatForm" class="field-row">
+      <label for="chatInput">Sorunuz</label>
+      <input id="chatInput" type="text" autocomplete="off" placeholder="Örn. Gözlüğü en son ne zaman gördün?">
+      <button class="btn" id="btnMic" type="button" aria-label="Sesli sor (mikrofon)">🎙 Sesli Sor</button>
+      <button class="btn btn-primary" id="btnSend" type="submit">Sor</button>
+    </form>
+    <p class="hint" id="sttHint">Sesli soru, tarayıcınız destekliyorsa Türkçe konuşma tanımayı kullanır.</p>
+  </section>
+
+  <!-- NESNE HAFIZASI -->
+  <section role="tabpanel" id="panel-memory" aria-labelledby="tab-memory" tabindex="0" hidden>
+    <h2>Nesne Hafızası</h2>
+    <p class="hint">Her kayıt: nesne adı, son görülme zamanı, varsa bölge (oda bilgisi uydurulmaz), kaynak ve güven düzeyi. Saklama süresi Ayarlar bölümündeki politikaya göre uygulanır; dolunca en eski kayıt düşer.</p>
+    <div class="field-row">
+      <label for="memorySearch">Hafızada ara</label>
+      <input id="memorySearch" type="search" placeholder="Örn. anahtar">
+      <button class="btn" id="btnExportMemory" type="button">Dışa Aktar (JSON)</button>
+      <label class="btn btn-file" for="importFile">İçe Aktar</label>
+      <input id="importFile" type="file" accept="application/json" hidden>
+      <button class="btn btn-danger" id="btnClearMemory" type="button">Tümünü Sil</button>
+    </div>
+    <form id="manualForm" class="field-row">
+      <label for="manualLabel">El ile kayıt</label>
+      <input id="manualLabel" type="text" placeholder="Nesne adı (örn. anahtar)" required>
+      <input id="manualZone" type="text" placeholder="Bölge (isteğe bağlı, örn. Salon)" aria-label="Bölge (isteğe bağlı)">
+      <button class="btn btn-primary" id="btnManualAdd" type="submit">Kaydet</button>
+    </form>
+    <ul id="memoryList" class="plain-list"></ul>
+  </section>
+
+  <!-- İZİNLİ KİŞİLER -->
+  <section role="tabpanel" id="panel-people" aria-labelledby="tab-people" tabindex="0" hidden>
+    <h2>İzinli Kişiler</h2>
+    <p class="hint">Kişi tanıma varsayılan kapalıdır. Yalnızca açık izniyle eklediğiniz yakın kişiler cihaz içinde tanınır; tanınmayan kişiye isim tahmini yapılmaz. Yüz verisi şifreli saklanır ve istediğinizde tek dokunuşla silinir.</p>
+    <label class="switch-row"><input type="checkbox" id="faceMaster"> Kişi tanımayı aç (cihaz içinde, buluta gönderilmez)</label>
+    <div id="peopleBody" hidden>
+      <p id="faceStatus" role="status">Yüz motoru yükleniyor…</p>
+      <form id="enrollForm" class="card">
+        <h3>Kişi ekle</h3>
+        <label>Adı <input id="personName" type="text" required autocomplete="off"></label>
+        <label>Yakınlık <input id="personRelation" type="text" placeholder="Örn. aileden, arkadaş" autocomplete="off"></label>
+        <label>İzin amacı <input id="personPurpose" type="text" placeholder="Bu kişinin sizi tanımasını istiyor musunuz?" required></label>
+        <label class="switch-row"><input type="checkbox" id="consentCheck"> Bu kişinin yüz verisinin yalnızca bu cihazda, şifreli tutulmasını onaylıyorum.</label>
+        <label class="switch-row"><input type="checkbox" id="allowSingle"> Tek örnekle kaydet (sınırlı güvenilirlik — önerilmez)</label>
+        <button class="btn" id="btnCaptureSample" type="button">Örnek Yakala <span id="sampleCount">(0/3)</span></button>
+        <button class="btn btn-primary" id="btnEnroll" type="submit" disabled>Kaydet</button>
+        <p class="hint" id="sampleHint">Kayıt için en az 3 kaliteli örnek gerekir. Bulanık veya çok küçük yüz kabul edilmez.</p>
+      </form>
+      <h3>Kayıtlı kişiler</h3>
+      <ul id="peopleList" class="plain-list"></ul>
+    </div>
+  </section>
+
+  <!-- CİHAZLAR -->
+  <section role="tabpanel" id="panel-devices" aria-labelledby="tab-devices" tabindex="0" hidden>
+    <h2>Cihazlar ve Bağlantı</h2>
+    <article class="card">
+      <h3>BLE — kolye bağlantısı</h3>
+      <p id="bleStatus" role="status">Kontrol ediliyor…</p>
+      <button class="btn" id="btnBleScan" type="button" disabled>BLE Cihaz Ara</button>
+      <p class="hint">Not: Standart pil servisi okumak, kolye sensör protokolünün tamamlandığı anlamına gelmez. Pil, kamera, firmware ve sensör durumları ayrı gösterilir. Kolye firmware sürümü: <strong id="fwVersion">bilinmiyor (cihaz bağlı değil)</strong></p>
+    </article>
+    <article class="card">
+      <h3>Telefon köprüsü (WebRTC)</h3>
+      <p class="hint">Dört haneli oda etiketi yalnızca eşleştirme yardımcısıdır; tek başına yetki vermez. Bağlantı, tek kullanımlık ve kısa ömürlü biletle kurulur. Biletler yalnızca bir kez kullanılır.</p>
+      <div class="field-row">
+        <label for="apiBase">API adresi (isteğe bağlı)</label>
+        <input id="apiBase" type="url" inputmode="url" placeholder="Boş = yalnızca yerel mod">
+        <label for="apiToken">API anahtarı</label>
+        <input id="apiToken" type="password" autocomplete="off" placeholder="Yalnızca bu oturumda tutulur, saklanmaz">
+      </div>
+      <p class="hint">API anahtarı tarayıcı depolamasına yazılmaz; sayfa yenilenince silinir. Üretimde anahtar sunucuda tutulmalıdır.</p>
+      <button class="btn" id="btnIssueTicket" type="button">Bu cihazı kamera yap (bilet üret)</button>
+      <p id="ticketOut" role="status"></p>
+      <div class="field-row">
+        <label for="ticketInput">Biletiniz</label>
+        <input id="ticketInput" type="text" autocomplete="off" placeholder="Yayıncı cihazın ürettiği bileti yapıştırın">
+        <button class="btn" id="btnUseTicket" type="button">Bileti Kullan (izleyici ol)</button>
+      </div>
+      <p id="bridgeStatus" role="status">Köprü kullanılmıyor.</p>
+    </article>
+  </section>
+
+  <!-- GİZLİLİK -->
+  <section role="tabpanel" id="panel-privacy" aria-labelledby="tab-privacy" tabindex="0" hidden>
+    <h2>Gizlilik Merkezi</h2>
+    <p>Buradan tüm izinleri yönetebilirsiniz. Varsayılanlar mahremiyet koruyucudur; değişiklik anında uygulanır.</p>
+    <label class="switch-row"><input type="checkbox" id="prefCloud"> Bulut yapay zekâsı (kapalı = kareler cihazdan çıkmaz)</label>
+    <label class="switch-row"><input type="checkbox" id="prefMic"> Mikrofon (sesli soru için; tarayıcı izni ayrıca sorulur)</label>
+    <label class="switch-row"><input type="checkbox" id="prefFaceMirror"> Kişi tanıma (İzinli Kişiler bölümüyle aynıdır)</label>
+    <h3>Veri envanteri</h3>
+    <ul class="plain-list">
+      <li>Nesne hafızası: etiket, zaman, bölge ve kaynak — bu cihazda (IndexedDB).</li>
+      <li>Yüz tanımlayıcıları: AES-256-GCM şifreli, bu cihazda; izin iptalinde silinir.</li>
+      <li>API anahtarı: tarayıcı depolamasında tutulmaz; yalnızca oturum belleğinde.</li>
+      <li>Telemetri: bu sürümde yoktur. Tanılama kayıtları cihazdan dışarı gönderilmez.</li>
+      <li>"Çevrimdışı" ne demektir: yerel model ve yerel hafıza internetsiz çalışır; bulut incelemesi ve köprü sinyalizasyonu internet ister ve ayrıca izin gerektirir.</li>
+    </ul>
+    <h3>İzin kayıtları</h3>
+    <ul id="consentList" class="plain-list"></ul>
+    <div class="big-actions">
+      <button class="btn" id="btnExportAll" type="button">Tüm Verimi Dışa Aktar</button>
+      <button class="btn btn-danger" id="btnEraseAll" type="button">Tüm Verilerimi Sil</button>
+    </div>
+  </section>
+
+  <!-- AYARLAR -->
+  <section role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" tabindex="0" hidden>
+    <h2>Ayarlar</h2>
+    <label class="switch-row"><input type="checkbox" id="prefVoice" checked> Sesli yanıtlar açık</label>
+    <div class="field-row">
+      <label for="speechRate">Konuşma hızı: <span id="speechRateVal">1.0</span></label>
+      <input id="speechRate" type="range" min="0.5" max="2" step="0.1" value="1">
+    </div>
+    <fieldset class="field-row">
+      <legend>Yazı boyutu</legend>
+      <button class="btn btn-chip" type="button" data-font="s">Küçük</button>
+      <button class="btn btn-chip" type="button" data-font="m">Orta</button>
+      <button class="btn btn-chip" type="button" data-font="l">Büyük</button>
+    </fieldset>
+    <div class="field-row">
+      <label for="scanIntervalSel">Hedef tarama aralığı</label>
+      <select id="scanIntervalSel">
+        <option value="400">400 ms (hızlı cihazlar)</option>
+        <option value="700" selected>700 ms</option>
+        <option value="1200">1200 ms (pil tasarrufu)</option>
+        <option value="2000">2000 ms</option>
+      </select>
+      <label for="confSel">Güven eşiği</label>
+      <select id="confSel">
+        <option value="0.35">0.35 (daha çok algılama)</option>
+        <option value="0.45" selected>0.45</option>
+        <option value="0.6">0.60 (daha seçici)</option>
+      </select>
+      <label for="retentionSel">Hafıza saklama süresi</label>
+      <select id="retentionSel">
+        <option value="30">30 gün</option>
+        <option value="90" selected>90 gün</option>
+        <option value="365">365 gün</option>
+      </select>
+    </div>
+    <p class="hint">Ekran, ölçülen tarama hızını Tanılama bölümünde gösterir; hedef aralığa ulaşılamazsa uygulama bunu gizlemez.</p>
+  </section>
+
+  <!-- TANILAMA -->
+  <section role="tabpanel" id="panel-diag" aria-labelledby="tab-diag" tabindex="0" hidden>
+    <h2>Tanılama</h2>
+    <button class="btn" id="btnSelfCheck" type="button">Öz Denetim Çalıştır</button>
+    <ul id="diagList" class="plain-list"></ul>
+    <h3>Olay günlüğü (hassas veri içermez)</h3>
+    <ul id="diagLog" class="plain-list log-list"></ul>
+  </section>
+</main>
+
+<footer>
+  <p>Oculus Mini 2 · V1 referans deposu: <a href="https://github.com/cengizcaglar973-sys/Oculus-Mini" rel="noopener">cengizcaglar973-sys/Oculus-Mini</a> (eski sürüm, salt okunur)</p>
+  <p class="hint">Bu uygulama tıbbi tanı veya güvenli yol bulma cihazı değildir.</p>
+</footer>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
