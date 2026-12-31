@@ -55,8 +55,8 @@ diğer dosyaları yine de indirir ve eksik olanı açıkça raporlar.
 ## Mimari
 
 ```
-apps/web       Tek PWA istemcisi (9 bölüm: Ana, Kamera, Asistan, Hafıza,
-               Kişiler, Cihazlar, Gizlilik, Ayarlar, Tanılama)
+apps/web       Tek PWA istemcisi (V1 ana site düzeni: Kamera, Asistan, Nesneler,
+               Kişiler, Gizlilik — bkz. docs/design.md)
 packages/core  Ortak domain çekirdeği (tracker, memory, intent, face,
                pairing, cloudgate, crypto...) — tek kopya iş kuralları
 services/api   Yerel API /v1 (Node, SQLite, token + loopback, şifreli alanlar)

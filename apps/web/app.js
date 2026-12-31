@@ -1,978 +1,1294 @@
-/**
- * Oculus Mini 2 web uygulaması (Devre §046-069, §180).
- * İş kuralları packages/core'da; bu dosya yalnızca UI + adaptör bağlamasıdır.
- * Güvenlik: kullanıcı/model girdisi innerHTML ile ASLA yazılmaz (OM-005);
- * olaylar addEventListener/delegation ile bağlanır, inline handler yoktur.
- */
-import {
-  Tracker, ScanLoop, ObjectMemory, ConsentRegistry, DEFAULT_CONFIG, validateConfig,
-  routeIntent, toTurkishLabel, framePosition, formatSceneSummary, formatLastSeen,
-  matchFace, validateEnrollment, evaluateFrameSend, makeVlmCorrection, applyVlmCorrection,
-  makeDetection,
-} from '../packages/core/src/index.js';
-import {
-  LocalCameraSource, IpImageSource, DemoCanvasSource, DemoDetector, YoloDetector,
-  ModelMissingError, FaceEngine, SpeechAdapter, LocalStore, SecureProfileStore, BridgeClient,
-} from './src/adapters.js';
+// Oculus Mini (ANIKOLYE) - GitHub Pages Uyumlu Tam İstemci/Hibrit Uygulama
+// - Cihaz Kamerası Seçici + Site Üzerinden WebRTC Telefon Kamerası + ESP32/IP URL + Web Bluetooth (BLE)
+// - 0,5 Saniyede Bir Gerçek Otomatik Tarama (COCO-SSD + MobileNetV2 + 128-D Yüz Tanıma)
+// - Paralel Model Yükleme, IoU Yüz Önbelleği, Yön/Mesafe Tahmini & XSS Korumalı Arayüz
 
-const $ = (id) => document.getElementById(id);
-const store = new LocalStore();
-const secureProfiles = new SecureProfileStore(store);
-const speech = new SpeechAdapter();
+const TR_LABELS = {
+  person: "kişi", bicycle: "bisiklet", car: "araba", motorcycle: "motosiklet",
+  airplane: "uçak", bus: "otobüs", train: "tren", truck: "kamyon", boat: "tekne",
+  "traffic light": "trafik ışığı", "fire hydrant": "yangın musluğu", "stop sign": "dur işareti",
+  "parking meter": "parkmetre", bench: "bank", bird: "kuş", cat: "kedi", dog: "köpek",
+  horse: "at", sheep: "koyun", cow: "inek", elephant: "fil", bear: "ayı", zebra: "zebra", giraffe: "zürafa",
+  backpack: "sırt çantası", umbrella: "şemsiye", handbag: "el çantası", tie: "kravat", suitcase: "bavul",
+  frisbee: "frizbi", skis: "kayak", snowboard: "snowboard", "sports ball": "top", kite: "uçurtma",
+  "baseball bat": "sopa", "baseball glove": "eldiven", skateboard: "kaykay", surfboard: "sörf tahtası",
+  "tennis racket": "raket", bottle: "şişe", "wine glass": "kadeh", cup: "bardak", fork: "çatal",
+  knife: "bıçak", spoon: "kaşık", bowl: "kase", banana: "muz", apple: "elma",
+  sandwich: "sandviç", orange: "portakal", broccoli: "brokoli", carrot: "havuç", "hot dog": "sosisli",
+  pizza: "pizza", donut: "donut", cake: "pasta", chair: "sandalye", couch: "koltuk",
+  "potted plant": "saksı bitkisi", bed: "yatak", "dining table": "masa",
+  toilet: "tuvalet", tv: "televizyon", laptop: "dizüstü bilgisayar", mouse: "fare",
+  remote: "kumanda", keyboard: "klavye", "cell phone": "telefon",
+  microwave: "mikrodalga", oven: "fırın", toaster: "tost makinesi", sink: "lavabo",
+  refrigerator: "buzdolabı", book: "kitap", clock: "saat", vase: "vazo",
+  scissors: "makas", "teddy bear": "peluş oyuncak", "hair drier": "saç kurutma makinesi", toothbrush: "diş fırçası",
+};
 
-function loadSettings() {
+// ImageNet 1000 sınıfı -> Günlük Türkçe nesne eşleştirici (kumanda, gözlük, anahtar, cüzdan, ilaç vb.)
+const IMAGENET_TR = [
+  ["remote control", "kumanda"], ["sunglass", "gözlük"], ["loupe", "gözlük"],
+  ["wallet", "cüzdan"], ["billfold", "cüzdan"], ["purse", "cüzdan"],
+  ["padlock", "kilit / anahtar"], ["combination lock", "kilit"], ["key", "anahtar"],
+  ["pill bottle", "ilaç kutusu"], ["medicine chest", "ilaç kutusu"],
+  ["ballpoint", "kalem"], ["fountain pen", "kalem"], ["quill", "kalem"],
+  ["digital watch", "kol saati"], ["analog clock", "saat"], ["wall clock", "duvar saati"],
+  ["coffee mug", "fincan / bardak"], ["espresso", "fincan"], ["water bottle", "su şişesi"],
+  ["cellular telephone", "telefon"], ["ipod", "telefon / müzik çalar"],
+  ["notebook", "dizüstü bilgisayar"], ["laptop", "dizüstü bilgisayar"],
+  ["computer keyboard", "klavye"], ["space bar", "klavye"], ["mouse", "fare"],
+  ["headphone", "kulaklık"], ["earphone", "kulaklık"], ["microphone", "mikrofon"],
+  ["spectacles", "gözlük"], ["envelope", "zarf"], ["paper towel", "peçete"],
+  ["plate", "tabak"], ["wooden spoon", "kaşık"], ["ladle", "kepçe"],
+  ["table lamp", "masa lambası"], ["lampshade", "lamba"], ["electric fan", "vantilatör"],
+  ["pillow", "yastık"], ["shoe", "ayakkabı"], ["sneaker", "spor ayakkabı"],
+  ["sandal", "terlik / sandalet"], ["sock", "çorap"], ["jersey", "kıyafet"],
+  ["backpack", "sırt çantası"], ["umbrella", "şemsiye"], ["scissors", "makas"],
+  ["toothbrush", "diş fırçası"], ["hair spray", "sprey şişesi"], ["soap dispenser", "sabunluk"],
+  ["monitor", "monitör / ekran"], ["television", "televizyon"], ["printer", "yazıcı"],
+  ["power drill", "matkap"], ["hammer", "çekiç"], ["screwdriver", "tornavida"],
+  ["banana", "muz"], ["apple", "elma"], ["orange", "portakal"], ["lemon", "limon"],
+  ["coffee pot", "kahve makinesi / demlik"], ["teapot", "çaydanlık"], ["toaster", "tost makinesi"],
+];
+
+function translateImageNet(rawClass) {
+  const lower = rawClass.toLowerCase();
+  for (const [eng, tr] of IMAGENET_TR) {
+    if (lower.includes(eng)) return tr;
+  }
+  return null;
+}
+
+const LS_KEYS = {
+  OBJECTS: "anikolye_objects_v1",
+  PEOPLE: "anikolye_people_v1",
+  SETTINGS: "anikolye_settings_v1",
+};
+
+const state = {
+  activeSource: "local", // local | phone | ip
+  camStream: null,
+  ipTimer: null,
+  ipUrl: "",
+  peer: null,
+  peerCall: null,
+  cocoModel: null,
+  mobilenetModel: null,
+  faceReady: false,
+  scanCount: 0,
+  scanTimer: null,
+  renderRaf: null,
+  isScanning: false,
+  autoScan: true,
+  autoTts: true,
+  backgroundMode: true,
+  handsfree: false,
+  pendingQuestion: null,
+  pendingFaceEmbedding: null,
+  pendingFaceThumb: null,
+  latestObjects: [],
+  latestFaces: [],
+  trackedObjects: [],       // { label, confidence, bbox, verified, lastSeenAt }
+  trackedFaces: [],         // { matched, name, relation, confidence, box, lastSeenAt, verifiedAt }
+  seenStreaks: {},          // { label: count } art arda kac kez goruldu
+  verifiedOverrides: {},    // { rawLabel: { realLabel, note, at } }
+  isVerifyingWithGemini: false,
+  lastScanAt: null,
+  lastSavedAt: {},
+  lastFrameW: 0,
+  lastFrameH: 0,
+  batteryPercent: null,
+  batteryCharging: null,
+  wakeLock: null,
+};
+
+// Yeniden kullanılabilir çalışma canvas'ı (küçültülmüş hızlı tarama için)
+const workCanvas = document.createElement("canvas");
+const workCtx = workCanvas.getContext("2d", { willReadFrequently: false });
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+const video = document.getElementById("camVideo");
+const ipImg = document.getElementById("ipCamImg");
+const overlay = document.getElementById("camOverlay");
+const ctx = overlay.getContext("2d");
+
+// --- YEREL DEPOLAMA YÖNETİCİSİ (GITHUB PAGES İÇİN SUNUCUSUZ ÇALIŞMA) ---
+function getLocalSettings() {
+  const def = {
+    allow_phone_ai: "ask",
+    offline_mode: "false",
+    large_text: "false",
+    high_contrast: "false",
+    auto_tts: "true",
+    auto_scan: "true",
+    background_mode: "true",
+    gemini_api_key: "",
+  };
   try {
-    const raw = localStorage.getItem('om2.settings.v1');
-    if (!raw) return { ...DEFAULT_CONFIG };
-    const parsed = JSON.parse(raw);
-    // Yalnızca hassas olmayan ayarlar saklanır; anahtar/token ASLA (OM-003).
-    const allowed = ['fontScale', 'speechRate', 'voiceRepliesEnabled', 'scanIntervalMs',
-      'confidenceThreshold', 'retentionDays', 'cloudAiEnabled', 'faceRecognitionEnabled'];
-    const subset = {};
-    for (const k of allowed) if (k in parsed) subset[k] = parsed[k];
-    return validateConfig(subset).config;
-  } catch { return { ...DEFAULT_CONFIG }; }
-}
-function saveSettings() {
-  const { fontScale, speechRate, voiceRepliesEnabled, scanIntervalMs, confidenceThreshold,
-    retentionDays, cloudAiEnabled, faceRecognitionEnabled } = config;
-  localStorage.setItem('om2.settings.v1', JSON.stringify({
-    fontScale, speechRate, voiceRepliesEnabled, scanIntervalMs, confidenceThreshold,
-    retentionDays, cloudAiEnabled, faceRecognitionEnabled,
-  }));
-}
-
-let config = loadSettings();
-document.documentElement.dataset.font = config.fontScale;
-
-const tracker = new Tracker({ maxMissed: config.trackingMaxMissed });
-const memory = new ObjectMemory({ maxRecords: config.maxMemoryRecords, retentionDays: config.retentionDays });
-const registry = new ConsentRegistry();
-const recordedTracks = new Set();
-const logLines = [];
-
-let activeSource = null;
-let activeDetector = null;
-let demoDetector = new DemoDetector();
-let yoloDetector = new YoloDetector();
-let yoloReady = false;
-let scanLoop = null;
-let scanning = false;
-let frameSeq = 0;
-let bridge = null;
-let apiTokenMemory = ''; // yalnızca oturum belleği (OM-003)
-let faceEngine = new FaceEngine();
-let enrollmentSamples = [];
-let identifiedCooldown = new Map();
-let lastAnnouncedSummary = '';
-let lastAnnounceAt = 0;
-
-function el(tag, text, className) {
-  const node = document.createElement(tag);
-  if (text != null) node.textContent = text;
-  if (className) node.className = className;
-  return node;
-}
-function announce(text) {
-  const region = $('announcer');
-  region.textContent = '';
-  requestAnimationFrame(() => { region.textContent = text; });
-}
-function logEvent(name) {
-  const line = `${new Date().toLocaleTimeString('tr-TR')} — ${name}`;
-  logLines.unshift(line);
-  if (logLines.length > 40) logLines.pop();
-  const list = $('diagLog');
-  list.replaceChildren(...logLines.map((l) => el('li', l)));
-}
-function downloadJson(filename, text) {
-  const blob = new Blob([text], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = el('a');
-  a.href = url; a.download = filename;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-// --- Bildirim / konuşma ---
-function speak(text, { announceToo = true } = {}) {
-  speech.speak(text, { rate: config.speechRate, enabled: config.voiceRepliesEnabled });
-  if (announceToo) announce(text);
-}
-
-// --- Sekmeler (ARIA) ---
-function selectPanel(panelId) {
-  document.querySelectorAll('[role="tab"]').forEach((tab) => {
-    const selected = tab.dataset.panel === panelId;
-    tab.setAttribute('aria-selected', String(selected));
-    tab.tabIndex = selected ? 0 : -1;
-    document.getElementById(tab.dataset.panel).hidden = !selected;
-  });
-}
-document.querySelectorAll('[role="tab"]').forEach((tab) => {
-  tab.addEventListener('click', () => selectPanel(tab.dataset.panel));
-  tab.addEventListener('keydown', (e) => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-    const tabs = [...document.querySelectorAll('[role="tab"]')];
-    const i = tabs.indexOf(tab);
-    const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
-    selectPanel(next.dataset.panel);
-    next.focus();
-  });
-});
-
-// --- Kaynak ve algılayıcı seçimi ---
-function currentSourceKind() { return $('sourceSelect').value; }
-function makeSource(kind) {
-  if (kind === 'local') return new LocalCameraSource($('video'));
-  if (kind === 'ip') return new IpImageSource($('ipImg'));
-  if (kind === 'demo') return new DemoCanvasSource($('demoCanvas'));
-  return { label: 'WebRTC köprüsü', frame: () => $('video').readyState >= 2 ? $('video') : null, start: async () => {}, stop: () => {} };
-}
-function showSourceSurface(kind) {
-  $('video').hidden = !(kind === 'local' || kind === 'bridge');
-  $('ipImg').hidden = kind !== 'ip';
-  $('demoCanvas').hidden = kind !== 'demo';
-  $('ipRow').hidden = kind !== 'ip';
-  $('simBadge').hidden = !(kind === 'demo' || $('detectorSelect').value === 'demo');
-}
-function fitOverlay() {
-  const wrap = document.querySelector('.video-wrap');
-  const canvas = $('overlay');
-  canvas.width = wrap.clientWidth;
-  canvas.height = wrap.clientHeight;
-}
-function drawOverlay(tracks) {
-  const canvas = $('overlay');
-  const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  const frame = activeSource?.frame();
-  const fw = frame?.videoWidth || frame?.naturalWidth || frame?.width || 640;
-  const fh = frame?.videoHeight || frame?.naturalHeight || frame?.height || 480;
-  const scale = Math.min(canvas.width / fw, canvas.height / fh);
-  const ox = (canvas.width - fw * scale) / 2;
-  const oy = (canvas.height - fh * scale) / 2;
-  ctx.font = '600 15px system-ui, sans-serif';
-  for (const t of tracks) {
-    if (!t.bbox) continue;
-    const x = ox + t.bbox.x * fw * scale;
-    const y = oy + t.bbox.y * fh * scale;
-    const w = t.bbox.w * fw * scale;
-    const h = t.bbox.h * fh * scale;
-    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3;
-    ctx.strokeRect(x, y, w, h);
-    const label = `${toTurkishLabel(t.label)} ${t.score.toFixed(2)}`;
-    const tw = ctx.measureText(label).width + 12;
-    ctx.fillStyle = '#0b1220';
-    ctx.fillRect(x, Math.max(0, y - 24), tw, 22);
-    ctx.fillStyle = '#f1f5f9';
-    ctx.fillText(label, x + 6, Math.max(16, y - 8));
+    return { ...def, ...JSON.parse(localStorage.getItem(LS_KEYS.SETTINGS) || "{}") };
+  } catch {
+    return def;
   }
 }
 
-async function ensureDetector() {
-  if ($('detectorSelect').value === 'demo') { activeDetector = demoDetector; return; }
-  if (!yoloReady) {
+function saveLocalSettings(patch) {
+  const cur = getLocalSettings();
+  const next = { ...cur, ...patch };
+  localStorage.setItem(LS_KEYS.SETTINGS, JSON.stringify(next));
+  return next;
+}
+
+function getLocalObjects() {
+  try { return JSON.parse(localStorage.getItem(LS_KEYS.OBJECTS) || "[]"); } catch { return []; }
+}
+
+function setLocalObjects(arr) {
+  let trimmed = arr.slice(0, 120);
+  try {
+    localStorage.setItem(LS_KEYS.OBJECTS, JSON.stringify(trimmed));
+  } catch (err) {
+    // localStorage kotası dolarsa en eski görselleri temizleyerek kaydetmeye devam et
     try {
-      await yoloDetector.init();
-      yoloReady = true;
-      $('homeModelStatus').textContent = 'YOLO11n hazır (yerel, çevrimdışı çalışır)';
-      logEvent('YOLO11n modeli yüklendi');
-    } catch (err) {
-      const yoloMsg = err instanceof ModelMissingError
-        ? `Model dosyası eksik (${err.file}). Kurulum: scripts/fetch-models.mjs çalıştırın. Şimdilik simülasyon algılayıcı kullanılacak.`
-        : `Model yüklenemedi: ${err.message} Şimdilik simülasyon algılayıcı kullanılacak.`;
-      $('homeModelStatus').textContent = 'YOLO11n yüklü değil (simülasyon kullanılabilir)';
-      announce(yoloMsg);
-      logEvent('model_missing');
-      $('detectorSelect').value = 'demo';
-      showSourceSurface(currentSourceKind());
+      trimmed = trimmed.slice(0, 60).map((item, idx) => (idx >= 20 ? { ...item, image_thumb: null } : item));
+      localStorage.setItem(LS_KEYS.OBJECTS, JSON.stringify(trimmed));
+    } catch (_) {
+      console.warn("Nesne hafızası kaydedilemedi (depolama dolu):", err);
     }
   }
-  activeDetector = yoloReady ? yoloDetector : demoDetector;
 }
 
-// --- Tarama yaşam döngüsü (§048, §201) ---
-async function startScan() {
-  if (scanning) return;
-  fitOverlay();
-  await ensureDetector();
-  const kind = currentSourceKind();
-  showSourceSurface(kind);
-  activeSource = makeSource(kind);
-  try {
-    if (kind === 'ip') {
-      const url = $('ipUrl').value.trim();
-      if (!url) { announce('IP kamera adresini girin.'); return; }
-      activeSource.setUrl(url);
+function getLocalPeople() {
+  try { return JSON.parse(localStorage.getItem(LS_KEYS.PEOPLE) || "[]"); } catch { return []; }
+}
+
+function setLocalPeople(arr) {
+  localStorage.setItem(LS_KEYS.PEOPLE, JSON.stringify(arr));
+}
+
+function normalizeTr(text) {
+  const map = { ç:"c", ğ:"g", ı:"i", ö:"o", ş:"s", ü:"u", Ç:"c", Ğ:"g", İ:"i", Ö:"o", Ş:"s", Ü:"u" };
+  return text.replace(/[çğıöşüÇĞİÖŞÜ]/g, (c) => map[c] || c).toLowerCase().trim();
+}
+
+function euclideanDistance(a, b) {
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) {
+    const d = a[i] - b[i];
+    sum += d * d;
+  }
+  return Math.sqrt(sum);
+}
+
+function matchFacesLocal(descriptors) {
+  const people = getLocalPeople().filter((p) => p.embedding && p.embedding.length >= 64);
+  return descriptors.map((desc) => {
+    let best = null;
+    let bestDist = 999;
+    for (const p of people) {
+      if (p.embedding.length !== desc.length) continue;
+      const d = euclideanDistance(desc, p.embedding);
+      if (d < bestDist) {
+        bestDist = d;
+        best = p;
+      }
     }
-    await activeSource.start();
-    if (kind === 'bridge' && $('video').readyState < 2) {
-      announce('Köprü akışı henüz yok. Önce Cihazlar bölümünden biletinizi doğrulayın.');
+    if (best && bestDist <= 0.52) {
+      const conf = Math.max(0, Math.min(0.99, 1 - bestDist / 0.85));
+      return { matched: true, name: best.name, relation: best.relation || "Tanıdık kişi", confidence: Number(conf.toFixed(2)) };
+    }
+    return { matched: false, name: null, confidence: 0 };
+  });
+}
+
+// --- SESLİ OKUMA ---
+function speak(text, onDone = null) {
+  if (!state.autoTts || !("speechSynthesis" in window)) {
+    if (onDone) onDone();
+    return;
+  }
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "tr-TR";
+  u.rate = 0.97;
+  u.onend = () => { if (onDone) onDone(); };
+  u.onerror = () => { if (onDone) onDone(); };
+  window.speechSynthesis.speak(u);
+}
+
+// --- MODELLERİ YÜKLE ---
+async function withTimeout(promise, ms, label) {
+  return Promise.race([
+    promise,
+    new Promise((_, rej) => setTimeout(() => rej(new Error(`${label} zaman aşımı`)), ms)),
+  ]);
+}
+
+async function loadModels() {
+  const badge = document.getElementById("modelBadge");
+  const sub = document.getElementById("connSubtitle");
+  let objOk = false;
+  let clsOk = false;
+  let faceOk = false;
+
+  // WebGPU -> WebGL -> CPU öncelikli hızlandırmayı etkinleştir
+  try {
+    if (window.tf && tf.setBackend) {
+      await tf.setBackend("webgpu").catch(() => tf.setBackend("webgl")).catch(() => tf.setBackend("cpu"));
+      await tf.ready();
+    }
+  } catch (_) {}
+
+  badge.textContent = "Modeller Paralel Yükleniyor...";
+
+  const loadCoco = async () => {
+    if (typeof cocoSsd === "undefined") return false;
+    state.cocoModel = await withTimeout(
+      cocoSsd.load({ base: "lite_mobilenet_v2" }),
+      25000,
+      "Nesne modeli"
+    );
+    return true;
+  };
+
+  const loadMobileNet = async () => {
+    if (typeof mobilenet === "undefined") return false;
+    state.mobilenetModel = await withTimeout(
+      mobilenet.load({ version: 2, alpha: 0.50 }),
+      25000,
+      "MobileNet"
+    );
+    return true;
+  };
+
+  const loadFace = async () => {
+    if (typeof faceapi === "undefined") return false;
+    const MODEL_URL = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/model/";
+    await withTimeout(
+      Promise.all([
+        faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+        faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+        faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
+      ]),
+      25000,
+      "Yüz modeli"
+    );
+    state.faceReady = true;
+    return true;
+  };
+
+  const [cocoRes, mobRes, faceRes] = await Promise.allSettled([
+    loadCoco(),
+    loadMobileNet(),
+    loadFace(),
+  ]);
+
+  objOk = cocoRes.status === "fulfilled" && cocoRes.value;
+  clsOk = mobRes.status === "fulfilled" && mobRes.value;
+  faceOk = faceRes.status === "fulfilled" && faceRes.value;
+
+  if (cocoRes.status === "rejected") console.error("Nesne modeli hatası:", cocoRes.reason);
+  if (mobRes.status === "rejected") console.error("MobileNet hatası:", mobRes.reason);
+  if (faceRes.status === "rejected") console.error("Yüz modeli hatası:", faceRes.reason);
+
+  // İlk tarama takılmasını önlemek için sessiz warm-up
+  if (objOk) {
+    try {
+      workCanvas.width = 160;
+      workCanvas.height = 120;
+      workCtx.fillStyle = "#000";
+      workCtx.fillRect(0, 0, 160, 120);
+      await state.cocoModel.detect(workCanvas, 1, 0.9);
+    } catch (_) {}
+  }
+
+  if (objOk || clsOk || faceOk) {
+    badge.textContent = `Nesne${objOk ? "✓" : "✗"} · Detay${clsOk ? "✓" : "✗"} · Yüz${faceOk ? "✓" : "✗"}`;
+    sub.textContent = isCameraRunning() ? "Kamera aktif · 0,5 sn tarama" : "Modeller hazır · Kamera seçebilirsiniz";
+  } else {
+    badge.textContent = "Modeller yüklenemedi";
+    sub.textContent = "İnternet/CDN erişimini kontrol edin";
+  }
+}
+
+// --- CİHAZ KAMERALARINI LİSTELE ---
+async function refreshCameraList() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const cams = devices.filter((d) => d.kind === "videoinput");
+    const sel = document.getElementById("cameraSelect");
+    const prev = sel.value;
+    sel.innerHTML = cams.length
+      ? cams.map((c, i) => `<option value="${escapeHtml(c.deviceId)}">${escapeHtml(c.label || `Kamera ${i + 1}`)}</option>`).join("")
+      : `<option value="">Varsayılan Kamera</option>`;
+    if (prev && cams.some((c) => c.deviceId === prev)) sel.value = prev;
+  } catch (_) {}
+}
+
+function isCameraRunning() {
+  return Boolean(state.camStream || state.ipTimer);
+}
+
+// --- YEREL KAMERA BAŞLAT / DURDUR ---
+async function startLocalCamera() {
+  stopAllCameras();
+  const devId = document.getElementById("cameraSelect").value;
+  const constraints = {
+    video: devId ? { deviceId: { exact: devId }, width: { ideal: 640 }, height: { ideal: 480 } } : { width: { ideal: 640 }, height: { ideal: 480 } },
+    audio: false,
+  };
+  try {
+    state.camStream = await navigator.mediaDevices.getUserMedia(constraints);
+    video.srcObject = state.camStream;
+    video.classList.remove("hidden");
+    ipImg.classList.add("hidden");
+    await video.play();
+    await refreshCameraList();
+    onCameraStarted("Cihaz Kamerası");
+  } catch (err) {
+    alert("Kameraya erişilemedi: " + err.message);
+  }
+}
+
+function startOverlayLoop() {
+  if (state.renderRaf) cancelAnimationFrame(state.renderRaf);
+  let lastDraw = 0;
+  const tick = (ts) => {
+    if (!isCameraRunning()) {
+      state.renderRaf = null;
       return;
     }
-  } catch (err) {
-    announce(`Kamera başlatılamadı: ${err.message}. İzinleri kontrol edin veya başka kaynak seçin.`);
-    logEvent('camera_unavailable');
-    return;
-  }
-  scanning = true;
-  tracker.reset();
-  recordedTracks.clear();
-  $('btnStartCam').disabled = true;
-  $('btnToggleScanHero').textContent = 'Taramayı Durdur';
-  $('btnStopCam').disabled = false;
-  $('homeCameraStatus').textContent = `${activeSource.label} açık`;
-  $('cameraStatus').textContent = scanningText();
-  logEvent('tarama başladı');
-  announce('Tarama başladı.');
-  scanLoop = new ScanLoop({
-    intervalMs: config.scanIntervalMs,
-    budgetMs: 400,
-    onAdaptive: (level) => logEvent(`adaptif kademe ${level} (cihaz yükü yüksek)`),
-    work: scanOnce,
-  });
-  scanLoop.start();
-}
-function scanningText() {
-  return `Tarama çalışıyor (${activeSource?.label}). Hedef aralık ölçülen değerlerle Tanılama bölümünde gösterilir.`;
-}
-function stopScan({ silent = false } = {}) {
-  scanLoop?.stop();
-  scanLoop = null;
-  if (activeSource) { try { activeSource.stop(); } catch { /* temizlik */ } }
-  activeSource = null;
-  tracker.reset();
-  recordedTracks.clear();
-  const ctx = $('overlay').getContext('2d');
-  ctx.clearRect(0, 0, $('overlay').width, $('overlay').height);
-  scanning = false;
-  $('btnStartCam').disabled = false;
-  $('btnToggleScanHero').textContent = 'Taramayı Başlat';
-  $('btnStopCam').disabled = true;
-  $('homeCameraStatus').textContent = 'Kapalı';
-  $('cameraStatus').textContent = 'Kamera kapalı.';
-  $('sceneSummary').textContent = 'Tarama durdu.';
-  renderTracks([]);
-  if (!silent) { announce('Tarama durduruldu.'); logEvent('tarama durdu'); }
-}
-
-async function scanOnce() {
-  frameSeq += 1;
-  const frame = activeSource?.frame();
-  if (!frame) return;
-  const isDemoDetector = activeDetector === demoDetector;
-  let detections;
-  try {
-    detections = isDemoDetector
-      ? await demoDetector.detect(frame)
-      : await yoloDetector.detect(frame, config.confidenceThreshold);
-  } catch (err) {
-    logEvent(`algılama hatası: ${err.code || 'error'}`);
-    return;
-  }
-  const { tracks, ended } = tracker.update(detections);
-  drawOverlay(tracks);
-
-  // Doğrulanmış track'leri hafızaya işle (track başına bir kez; OM-030)
-  for (const t of tracks) {
-    if (tracker.isVerificationReady(t.trackId, 3) && !recordedTracks.has(t.trackId)) {
-      recordedTracks.add(t.trackId);
-      const entry = memory.observe({
-        trackId: t.trackId, labelTr: toTurkishLabel(t.label),
-        source: t.kind === 'demo' ? 'simülasyon (test)' : 'kamera',
-        score: t.score,
-      });
-      await store.put('memory', entry);
-      logEvent(`hafıza kaydı: ${entry.labelTr}`);
-      renderHomeLastSeen();
+    if (!document.hidden && ts - lastDraw >= 120) {
+      lastDraw = ts;
+      renderTrackedOverlay();
     }
-  }
-  for (const t of ended) {
-    recordedTracks.delete(t.trackId);
-    const entry = memory.entries.get(t.trackId);
-    if (entry) await store.put('memory', entry);
-  }
-
-  // Sahne özeti + ekran okuyucu duyurusu (sınırlı sıklıkta; her kare değil)
-  const summaryItems = tracks.map((t) => ({ labelTr: toTurkishLabel(t.label), bbox: t.bbox }));
-  const summary = formatSceneSummary(summaryItems);
-  $('sceneSummary').textContent = summary;
-  renderTracks(tracks);
-  const now = Date.now();
-  if (summary !== lastAnnouncedSummary && now - lastAnnounceAt > 4000 && tracks.length > 0) {
-    lastAnnouncedSummary = summary;
-    lastAnnounceAt = now;
-    announce(summary);
-  }
-  updateStatsUi();
-  maybeIdentifyPerson(frame);
-}
-
-// --- İzinli kişi eşleştirme (yalnızca açıkken; §106 korumaları) ---
-async function maybeIdentifyPerson(frame) {
-  if (!config.faceRecognitionEnabled || !faceEngine.available) return;
-  if (currentSourceKind() !== 'local') return;
-  if (frameSeq % 45 !== 0) return;
-  try {
-    const profiles = (await secureProfiles.listProfiles()).filter((p) => registry.isGranted(p.id));
-    if (profiles.length === 0) return;
-    const capture = await faceEngine.capture($('video'));
-    if (!capture.ok || !capture.descriptor) return;
-    const withDescriptors = [];
-    for (const p of profiles) {
-      const descriptors = await secureProfiles.loadDescriptors(p.id);
-      if (descriptors) withDescriptors.push({ ...p, descriptors });
-    }
-    const result = matchFace(capture.descriptor, withDescriptors, config.faceMatchThreshold);
-    if (result.matched && result.profileId) {
-      const last = identifiedCooldown.get(result.profileId) || 0;
-      if (Date.now() - last > 60000) {
-        identifiedCooldown.set(result.profileId, Date.now());
-        const person = withDescriptors.find((p) => p.id === result.profileId);
-        speak(`Tanıdık bir yüz: ${person?.name || ''}`);
-        logEvent('izinli kişi eşleşmesi');
-      }
-    }
-  } catch { /* eşleştirme hatası taramayı durdurmaz */ }
-}
-
-function renderTracks(tracks) {
-  const list = $('trackList');
-  list.replaceChildren();
-  for (const t of tracks) {
-    const pos = t.bbox ? framePosition(t.bbox) : null;
-    const li = el('li');
-    const main = el('span', `${toTurkishLabel(t.label)} — güven ${t.score.toFixed(2)}`, 'grow');
-    li.append(main);
-    if (pos) {
-      const where = pos.horizontal === 'orta' ? 'görüntünün ortası' : `görüntünün ${pos.horizontal === 'sol' ? 'solu' : 'sağı'}`;
-      li.append(el('span', where));
-    }
-    li.append(el('span', t.kind === 'demo' ? '(simülasyon)' : ''));
-    list.append(li);
-  }
-  if (tracks.length === 0) list.append(el('li', 'Şu an izlenen nesne yok.'));
-}
-
-let statsLastAt = 0;
-function updateStatsUi() {
-  const now = Date.now();
-  if (now - statsLastAt < 800 || !scanLoop) return;
-  statsLastAt = now;
-  const s = scanLoop.stats();
-  $('homeFps').textContent = `${s.measuredFps} tarama/sn (ölçülen)`;
-  $('homeScanAge').textContent = `Tamamlanan: ${s.completed} · p95: ${s.p95Ms} ms · atlanan kare: ${s.skippedSlots}`;
-  renderDiag(s);
-}
-
-// --- Ana görünüm son görülenler ---
-function renderHomeLastSeen() {
-  const list = $('homeLastSeen');
-  list.replaceChildren();
-  const entries = memory.list().slice(0, 5);
-  if (entries.length === 0) {
-    list.append(el('li', 'Henüz kayıt yok. Taramayı başlatın veya Nesne Hafızası bölümünden el ile kayıt ekleyin.'));
-    return;
-  }
-  for (const e of entries) list.append(el('li', formatLastSeen(e)));
-}
-
-// --- Nesne hafızası bölümü ---
-function renderMemory() {
-  const q = $('memorySearch').value.trim();
-  const list = $('memoryList');
-  list.replaceChildren();
-  let entries = memory.list();
-  if (q) entries = entries.filter((e) => e.labelTr.toLocaleLowerCase('tr-TR').includes(q.toLocaleLowerCase('tr-TR')));
-  if (entries.length === 0) { list.append(el('li', 'Kayıt bulunamadı.')); return; }
-  for (const e of entries) {
-    const li = el('li');
-    li.append(el('span', formatLastSeen(e), 'grow'));
-    li.append(el('span', `(${e.source})`));
-    const del = el('button', 'Sil', 'btn');
-    del.type = 'button';
-    del.dataset.deleteId = e.id;
-    del.setAttribute('aria-label', `${e.labelTr} kaydını sil`);
-    li.append(del);
-    list.append(li);
-  }
-}
-$('memorySearch').addEventListener('input', renderMemory);
-$('memoryList').addEventListener('click', async (e) => {
-  const id = e.target?.dataset?.deleteId;
-  if (!id) return;
-  memory.remove(id);
-  await store.delete('memory', id);
-  renderMemory(); renderHomeLastSeen();
-  announce('Kayıt silindi.');
-});
-$('manualForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const entry = memory.addManual({
-    labelTr: $('manualLabel').value, zone: $('manualZone').value || null,
-  });
-  await store.put('memory', entry);
-  $('manualLabel').value = ''; $('manualZone').value = '';
-  renderMemory(); renderHomeLastSeen();
-  announce('Kayıt eklendi.');
-});
-$('btnExportMemory').addEventListener('click', () => downloadJson('oculus-mini-2-hafiza.json', memory.exportJSON()));
-$('importFile').addEventListener('change', async (e) => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  try {
-    const n = memory.importJSON(await file.text());
-    for (const entry of memory.list()) await store.put('memory', entry);
-    renderMemory(); renderHomeLastSeen();
-    announce(`${n} kayıt içe aktarıldı.`);
-  } catch {
-    announce('İçe aktarma başarısız: dosya biçimi tanınmadı (schema 1 bekleniyor).');
-  }
-  e.target.value = '';
-});
-let clearArmed = false;
-$('btnClearMemory').addEventListener('click', async () => {
-  if (!clearArmed) {
-    clearArmed = true;
-    $('btnClearMemory').textContent = 'Emin misiniz? Tekrar basarsanız tüm hafıza silinir';
-    setTimeout(() => { clearArmed = false; $('btnClearMemory').textContent = 'Tümünü Sil'; }, 4000);
-    return;
-  }
-  clearArmed = false;
-  $('btnClearMemory').textContent = 'Tümünü Sil';
-  memory.clear();
-  await store.clear('memory');
-  renderMemory(); renderHomeLastSeen();
-  announce('Tüm hafıza kayıtları silindi.');
-});
-
-// --- Asistan ---
-function addBubble(text, who, source) {
-  const log = $('chatLog');
-  const wrap = el('div', null, `bubble ${who}`);
-  wrap.append(el('span', text));
-  if (source) wrap.append(el('span', `Yanıt kaynağı: ${source}`, 'src'));
-  wrap.style.whiteSpace = 'pre-line';
-  log.append(wrap);
-  log.scrollTop = log.scrollHeight;
-}
-function currentCapabilities() {
-  return {
-    detector: yoloReady || $('detectorSelect').value === 'demo',
-    cloudAi: config.cloudAiEnabled,
+    state.renderRaf = requestAnimationFrame(tick);
   };
+  state.renderRaf = requestAnimationFrame(tick);
 }
-async function askAssistant(text) {
-  if (!text.trim()) return;
-  addBubble(text, 'user', null);
-  const tracks = tracker.active().map((t) => ({ labelTr: toTurkishLabel(t.label), bbox: t.bbox }));
-  const result = routeIntent(text, { memory, tracks, capabilities: currentCapabilities() });
-  addBubble(result.reply, 'assistant', result.source);
-  if (config.voiceRepliesEnabled) speech.speak(result.reply, { rate: config.speechRate, enabled: true });
-}
-$('chatForm').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const text = $('chatInput').value;
-  $('chatInput').value = '';
-  void askAssistant(text);
-});
-document.querySelectorAll('[data-q]').forEach((btn) => {
-  btn.addEventListener('click', () => void askAssistant(btn.dataset.q));
-});
-$('btnMic').addEventListener('click', async () => {
-  try {
-    const text = await speech.listenOnce();
-    $('chatInput').value = text;
-    void askAssistant(text);
-  } catch (err) {
-    announce(err.message);
-    $('sttHint').textContent = err.message;
-  }
-});
 
-// --- İzinli kişiler ---
-function syncFaceMaster() {
-  $('faceMaster').checked = config.faceRecognitionEnabled;
-  $('prefFaceMirror').checked = config.faceRecognitionEnabled;
-  $('peopleBody').hidden = !config.faceRecognitionEnabled;
-}
-async function initFaceEngineOnce() {
-  if (faceEngine.available) { $('faceStatus').textContent = 'Yüz motoru hazır (yerel).'; return; }
-  $('faceStatus').textContent = 'Yüz motoru yükleniyor…';
-  try {
-    await faceEngine.init();
-    $('faceStatus').textContent = 'Yüz motoru hazır (cihaz içinde çalışır, görüntü buluta gitmez).';
-    logEvent('yüz motoru yüklendi');
-  } catch (err) {
-    $('faceStatus').textContent = err.message;
-    logEvent('face_engine_unavailable');
+function onCameraStarted(label) {
+  document.getElementById("camPlaceholder").style.display = "none";
+  const w = state.ipTimer ? ipImg.naturalWidth : video.videoWidth;
+  const h = state.ipTimer ? ipImg.naturalHeight : video.videoHeight;
+  if (w && h) updateCameraBoxAspect(w, h);
+  const pPrev = document.getElementById("personCamPreview");
+  const pHold = document.getElementById("personCamPlaceholder");
+  if (pPrev && state.camStream) {
+    pPrev.srcObject = state.camStream;
+    pPrev.play().catch(() => {});
+    if (pHold) pHold.style.display = "none";
   }
+  document.getElementById("btnToggleCam").innerHTML = "<span>⏹ Kamerayı Durdur</span>";
+  document.getElementById("connDot").classList.remove("off");
+  document.getElementById("connSubtitle").textContent = `${label} aktif · 0,5 sn tarama`;
+  enableWakeLock();
+  startOverlayLoop();
+  startAutoScanLoop();
+  setTimeout(() => runScan(false), 300);
 }
-$('faceMaster').addEventListener('change', async (e) => {
-  config.faceRecognitionEnabled = e.target.checked;
-  saveSettings();
-  syncFaceMaster();
-  if (config.faceRecognitionEnabled) await initFaceEngineOnce();
-  announce(config.faceRecognitionEnabled ? 'Kişi tanıma açıldı. Yalnızca izinli kişiler tanınır.' : 'Kişi tanıma kapatıldı.');
-});
-$('prefFaceMirror').addEventListener('change', (e) => {
-  $('faceMaster').checked = e.target.checked;
-  $('faceMaster').dispatchEvent(new Event('change'));
-});
-$('btnCaptureSample').addEventListener('click', async () => {
-  if (!config.faceRecognitionEnabled) { announce('Önce kişi tanımayı açın.'); return; }
-  await initFaceEngineOnce();
-  if (!faceEngine.available) return;
-  if ($('video').readyState < 2 || currentSourceKind() !== 'local') {
-    announce('Örnek yakalamak için Canlı Kamera bölümünden yerel kamerayı başlatın.');
-    return;
-  }
-  const capture = await faceEngine.capture($('video'));
-  if (!capture.ok) {
-    $('sampleHint').textContent = `Örnek reddedildi: ${capture.reasons.join(', ')}. Işığı ve mesafeyi düzeltip yeniden deneyin.`;
-    announce(`Örnek kabul edilmedi: ${capture.reasons.join(', ')}`);
-    return;
-  }
-  enrollmentSamples.push(capture.descriptor);
-  updateSampleUi();
-  announce(`Örnek kabul edildi (${enrollmentSamples.length}).`);
-});
-function updateSampleUi() {
-  $('sampleCount').textContent = `(${enrollmentSamples.length}/3)`;
-  const need = config.requiredFaceSamples;
-  const ok = enrollmentSamples.length >= need
-    || (enrollmentSamples.length >= 1 && $('allowSingle').checked);
-  $('btnEnroll').disabled = !ok;
-}
-$('allowSingle').addEventListener('change', updateSampleUi);
-$('enrollForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  if (!$('consentCheck').checked) { announce('Kaydetmek için izin onay kutusunu işaretleyin.'); return; }
-  const purpose = $('personPurpose').value.trim();
-  if (!purpose) { announce('İzin amacını yazın.'); return; }
-  const enrollment = validateEnrollment(enrollmentSamples, {
-    requiredSamples: config.requiredFaceSamples,
-    allowSingleSample: $('allowSingle').checked,
-  });
-  if (!enrollment.ok) { announce(`Kayıt yapılamadı: ${enrollment.reasons.join(', ')}`); return; }
-  const personId = crypto.randomUUID();
-  const consent = registry.grant({ personId, purpose, grantedBy: 'kullanıcı' });
-  await store.kvSet('consents', registry.exportJSON());
-  await secureProfiles.saveProfile({
-    id: personId,
-    name: $('personName').value.trim(),
-    relation: $('personRelation').value.trim(),
-    purpose,
-    descriptors: enrollmentSamples,
-    limited: enrollment.limited,
-    consentGrantedAt: consent.grantedAt,
-  });
-  enrollmentSamples = [];
-  updateSampleUi();
-  $('personName').value = ''; $('personRelation').value = ''; $('personPurpose').value = '';
-  $('consentCheck').checked = false;
-  await renderPeople();
-  renderConsents();
-  announce('Kişi kaydedildi. Tanımlayıcı şifreli olarak yalnızca bu cihazda saklanıyor.');
-  logEvent('kişi kaydı (izinli, şifreli)');
-});
-async function renderPeople() {
-  const list = $('peopleList');
-  list.replaceChildren();
-  const profiles = await secureProfiles.listProfiles();
-  if (profiles.length === 0) { list.append(el('li', 'Kayıtlı kişi yok.')); return; }
-  for (const p of profiles) {
-    const li = el('li');
-    const note = p.limited ? ' (sınırlı güvenilirlik: tek örnek)' : '';
-    li.append(el('span', `${p.name}${p.relation ? ` — ${p.relation}` : ''}${note}`, 'grow'));
-    const del = el('button', 'Kaydı ve İzni Sil', 'btn');
-    del.type = 'button';
-    del.dataset.personDelete = p.id;
-    del.setAttribute('aria-label', `${p.name} kaydını ve iznini sil`);
-    li.append(del);
-    list.append(li);
-  }
-}
-$('peopleList').addEventListener('click', async (e) => {
-  const id = e.target?.dataset?.personDelete;
-  if (!id) return;
-  registry.revoke(id);
-  await store.kvSet('consents', registry.exportJSON());
-  const deleted = await secureProfiles.deleteProfile(id);
-  await renderPeople();
-  renderConsents();
-  announce(deleted ? 'Kişi kaydı ve izin silindi.' : 'Silme doğrulanamadı, Tanılama bölümüne bakın.');
-  logEvent('kişi kaydı silindi');
-});
 
-// --- Cihazlar ---
-function getBridge() {
-  if (!bridge) {
-    bridge = new BridgeClient({
-      apiBase: $('apiBase').value.trim(),
-      getToken: () => apiTokenMemory,
+function stopAllCameras() {
+  if (state.scanTimer) { clearInterval(state.scanTimer); state.scanTimer = null; }
+  if (state.renderRaf) { cancelAnimationFrame(state.renderRaf); state.renderRaf = null; }
+  releaseWakeLock();
+  state.trackedObjects = [];
+  state.trackedFaces = [];
+  state.latestObjects = [];
+  state.latestFaces = [];
+  state.seenStreaks = {};
+  state.lastFrameW = 0;
+  state.lastFrameH = 0;
+  if (state.ipTimer) { clearInterval(state.ipTimer); state.ipTimer = null; }
+  if (state.camStream) {
+    state.camStream.getTracks().forEach((t) => t.stop());
+    state.camStream = null;
+  }
+  if (state.peerCall) { state.peerCall.close(); state.peerCall = null; }
+  if (state.peer) { state.peer.destroy(); state.peer = null; }
+  video.srcObject = null;
+  const pPrev = document.getElementById("personCamPreview");
+  const pHold = document.getElementById("personCamPlaceholder");
+  if (pPrev) pPrev.srcObject = null;
+  if (pHold) pHold.style.display = "flex";
+  ipImg.classList.add("hidden");
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  document.getElementById("camPlaceholder").style.display = "flex";
+  document.getElementById("btnToggleCam").innerHTML = "<span>📷 Kamerayı Başlat</span>";
+  document.getElementById("connDot").classList.add("off");
+  document.getElementById("connSubtitle").textContent = "Kamera kapalı";
+  document.getElementById("scanTimerText").textContent = "Beklemede";
+}
+
+// --- SİTE ÜZERİNDEN TELEFON KAMERASI (WEBRTC PEERJS) ---
+document.getElementById("btnSharePhoneCam").addEventListener("click", async () => {
+  stopAllCameras();
+  const code = String(Math.floor(1000 + Math.random() * 9000));
+  const peerId = `anikolye-${code}`;
+  const statusEl = document.getElementById("peerStatus");
+  document.getElementById("peerRoomCode").value = code;
+  statusEl.textContent = `Oda Kodu: ${code} — Telefon kamerası başlatılıyor...`;
+
+  try {
+    state.camStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false,
     });
-    bridge.onStatus = (msg) => { $('bridgeStatus').textContent = msg; };
+    video.srcObject = state.camStream;
+    await video.play();
+    onCameraStarted(`Telefon Yayını (${code})`);
+
+    state.peer = new Peer(peerId);
+    state.peer.on("open", () => {
+      statusEl.textContent = `Yayın açık! Diğer cihazda Oda Kodu: ${code} yazıp 'Telefona Bağlan'a basın.`;
+    });
+    state.peer.on("call", (call) => {
+      call.answer(state.camStream);
+      statusEl.textContent = `Bağlandı! Görüntü aktarılıyor (Oda: ${code}).`;
+    });
+    state.peer.on("error", (err) => {
+      statusEl.textContent = `Bağlantı hatası: ${err.type}`;
+    });
+  } catch (err) {
+    statusEl.textContent = "Telefon kamerası açılamadı: " + err.message;
   }
-  return bridge;
-}
-$('apiToken').addEventListener('input', (e) => { apiTokenMemory = e.target.value; });
-$('btnIssueTicket').addEventListener('click', async () => {
-  try {
-    const issued = await getBridge().issueTicket();
-    $('ticketOut').textContent = `Oda etiketi: ${issued.roomLabel} · Bilet: ${issued.ticket} (tek kullanımlık, yaklaşık ${Math.round((issued.expiresAt - Date.now()) / 1000)} saniye geçerli. Bileti yalnızca güvendiğiniz cihazla paylaşın.)`;
-    announce('Bilet üretildi. Bileti izleyici cihazda Cihazlar bölümüne yapıştırın.');
-    // Bu cihaz yayıncı olur: yerel kamerayı başlatıp yayınla
-    if (currentSourceKind() !== 'bridge') {
-      $('sourceSelect').value = 'local';
-      showSourceSurface('local');
-      const src = new LocalCameraSource($('video'));
-      await src.start();
-      activeSource = src;
-      await getBridge().publish(src.stream);
-      $('bridgeStatus').textContent = `Yayıncı hazır (oda ${issued.roomLabel}). İzleyici bileti kullanınca görüntü paylaşılacak.`;
+});
+
+document.getElementById("btnJoinPhoneCam").addEventListener("click", () => {
+  const code = document.getElementById("peerRoomCode").value.trim();
+  const statusEl = document.getElementById("peerStatus");
+  if (!code) { alert("Lütfen telefon ekranındaki 4 haneli Oda Kodunu girin."); return; }
+
+  stopAllCameras();
+  statusEl.textContent = `Oda ${code} aranıyor...`;
+
+  // Boş bir sahte medya izni yerine doğrudan alıcı peer başlat
+  state.peer = new Peer();
+  state.peer.on("error", (err) => {
+    statusEl.textContent = `Oda ${code} bağlantısı kurulamadı (${err.type || "hata"}). Oda kodunu kontrol edin.`;
+  });
+  state.peer.on("open", () => {
+    // PeerJS call için boş canvas stream oluştur (yalnızca karşıdan video almak için)
+    const dummyCanvas = document.createElement("canvas");
+    dummyCanvas.width = 2; dummyCanvas.height = 2;
+    const dummyStream = dummyCanvas.captureStream(1);
+    const call = state.peer.call(`anikolye-${code}`, dummyStream);
+    state.peerCall = call;
+
+    call.on("stream", async (remoteStream) => {
+      state.camStream = remoteStream;
+      video.srcObject = remoteStream;
+      await video.play();
+      statusEl.textContent = `Telefon kamerasına bağlandı (Oda: ${code})!`;
+      onCameraStarted(`Telefon Kamerası (${code})`);
+    });
+    call.on("error", (err) => {
+      statusEl.textContent = "Telefona bağlanılamadı: " + err.message;
+    });
+  });
+});
+
+// --- ESP32 / IP KAMERA URL ---
+document.getElementById("btnStartIpCam").addEventListener("click", () => {
+  const url = document.getElementById("ipCamUrl").value.trim();
+  if (!url) { alert("Lütfen ESP32-CAM veya IP kamera URL'si girin."); return; }
+  stopAllCameras();
+  state.ipUrl = url;
+  ipImg.classList.remove("hidden");
+  video.classList.add("hidden");
+  let ipErrCount = 0;
+  ipImg.onload = () => {
+    ipErrCount = 0;
+    if (ipImg.naturalWidth && ipImg.naturalHeight) {
+      updateCameraBoxAspect(ipImg.naturalWidth, ipImg.naturalHeight);
     }
-  } catch (err) {
-    $('ticketOut').textContent = `Bilet üretilemedi: ${err.message} API adresini ve anahtarını kontrol edin; sunucu yoksa köprü çalışmaz.`;
-  }
+  };
+  ipImg.onerror = () => {
+    ipErrCount += 1;
+    if (ipErrCount >= 3) {
+      document.getElementById("homeFeedback").textContent = "IP kamera görüntüsü alınamıyor. URL veya CORS ayarını kontrol edin.";
+    }
+  };
+  const refreshIp = () => {
+    const sep = url.includes("?") ? "&" : "?";
+    ipImg.src = `${url}${sep}t=${Date.now()}`;
+  };
+  refreshIp();
+  state.ipTimer = setInterval(refreshIp, 1000);
+  onCameraStarted("ESP32 / IP Kamera");
 });
-$('btnUseTicket').addEventListener('click', async () => {
-  const ticket = $('ticketInput').value.trim();
-  if (!ticket) { announce('Önce bileti yapıştırın.'); return; }
-  try {
-    $('sourceSelect').value = 'bridge';
-    showSourceSurface('bridge');
-    await getBridge().watch(ticket, $('video'));
-    $('bridgeStatus').textContent = 'İzleyici hazır; yayıncının görüntüsü bekleniyor.';
-    announce('Köprüye bağlanıldı. Görüntü geldiğinde Canlı Kamera bölümünden taramayı başlatabilirsiniz.');
-  } catch (err) {
-    $('bridgeStatus').textContent = `Bağlantı kurulamadı: ${err.message}`;
+
+// --- WEB BLUETOOTH (BLE) KOLYE BAĞLANTISI ---
+document.getElementById("btnBleConnect").addEventListener("click", async () => {
+  const bleEl = document.getElementById("bleStatus");
+  bleEl.classList.remove("hidden");
+  if (!navigator.bluetooth) {
+    bleEl.textContent = "Bu tarayıcı Web Bluetooth desteklemiyor (Android/Masaüstü Chrome kullanın). Not: Video aktarımı Bluetooth yerine 'Siteyle Telefon' veya 'ESP32/IP' ile yapılır.";
+    return;
   }
-});
-$('btnBleScan').addEventListener('click', async () => {
-  $('bleStatus').textContent = 'Cihaz seçici açılıyor…';
   try {
+    bleEl.textContent = "Bluetooth kolye aranıyor...";
     const device = await navigator.bluetooth.requestDevice({
       acceptAllDevices: true,
-      optionalServices: ['battery_service'],
+      optionalServices: ["battery_service"],
     });
     const server = await device.gatt.connect();
-    const service = await server.getPrimaryService('battery_service');
-    const ch = await service.getCharacteristic('battery_level');
-    const value = await ch.readValue();
-    const pct = value.getUint8(0);
-    $('bleStatus').textContent = `Standart pil servisi okundu: %${pct}. Not: Bu, kolye sensör protokolünün tamamlandığı anlamına gelmez; kamera/firmware durumu ayrıca doğrulanmalıdır.`;
-    $('fwVersion').textContent = 'bilinmiyor (özel firmware servisi bu sürümde tanımlı değil)';
-    logEvent('BLE pil servisi okundu');
-  } catch (err) {
-    $('bleStatus').textContent = `BLE bağlantısı kurulamadı: ${err.name === 'NotFoundError' ? 'cihaz seçilmedi' : err.message}`;
-  }
-});
-
-// --- Bulut kare incelemesi (OM-001 kapısı) ---
-$('btnCloudFrame').addEventListener('click', async () => {
-  const gate = evaluateFrameSend({
-    cloudAiGranted: config.cloudAiEnabled,
-    explicitUserAction: true,
-  });
-  if (!gate.allowed) {
-    announce('Bulut incelemesi kapalı. Önce Gizlilik bölümünden izin verin.');
-    return;
-  }
-  const frame = activeSource?.frame();
-  if (!frame) { announce('İncelenecek görüntü yok.'); return; }
-  const canvas = document.createElement('canvas');
-  canvas.width = 640; canvas.height = 480;
-  canvas.getContext('2d').drawImage(frame, 0, 0, 640, 480);
-  const imageDataUrl = canvas.toDataURL('image/jpeg', 0.7);
-  $('cloudIndicator').hidden = false;
-  try {
-    const res = await fetch(`${$('apiBase').value.trim().replace(/\/$/, '')}/v1/cloud/analyze`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(apiTokenMemory ? { authorization: `Bearer ${apiTokenMemory}` } : {}),
-      },
-      body: JSON.stringify({
-        imageDataUrl, consentGranted: true, explicitAction: true,
-        trackId: tracker.active()[0]?.trackId || null, frameId: frameSeq,
-      }),
-    });
-    const body = await res.json().catch(() => ({}));
-    if (res.status === 503) {
-      announce('Bulut servisi bu kurulumda yapılandırılmadı. Yerel işlevler çalışmaya devam ediyor.');
-    } else if (!res.ok) {
-      announce(body?.error?.userMessage || 'Bulut incelemesi başarısız oldu.');
-    } else if (body.ok) {
-      const tracks = tracker.active();
-      let note = `İkinci görüş önerisi: ${body.suggestion.labelTr} (güven ${body.suggestion.score.toFixed(2)}). Kesin doğrulama değildir.`;
-      if (body.trackId && tracks[0]) {
-        const corr = makeVlmCorrection({
-          trackId: body.trackId, frameId: body.frameId,
-          labelTr: body.suggestion.labelTr, score: body.suggestion.score,
-        });
-        const applied = applyVlmCorrection(tracks[0], corr, body.frameId);
-        if (applied.applied) note += ' Bu düzeltme yalnızca ilgili nesneye uygulandı.';
-      }
-      $('sceneSummary').textContent = note;
-      speak(note);
-      logEvent('bulut ikinci görüş uygulandı');
-    }
-  } catch {
-    announce('Bulut incelemesine ulaşılamadı. İnternet bağlantınızı kontrol edin.');
-  } finally {
-    $('cloudIndicator').hidden = true;
-  }
-});
-
-// --- Gizlilik ---
-function renderConsents() {
-  const list = $('consentList');
-  list.replaceChildren();
-  const records = registry.list();
-  if (records.length === 0) { list.append(el('li', 'İzin kaydı yok.')); return; }
-  for (const r of records) {
-    const state = r.revokedAt ? 'iptal edildi' : 'geçerli';
-    list.append(el('li', `${r.personId.slice(0, 8)}… — amaç: ${r.purpose} — durum: ${state} — tarih: ${new Date(r.grantedAt).toLocaleString('tr-TR')}`));
-  }
-}
-$('prefCloud').addEventListener('change', (e) => {
-  config.cloudAiEnabled = e.target.checked;
-  saveSettings();
-  $('btnCloudFrame').disabled = !scanning || !config.cloudAiEnabled;
-  announce(config.cloudAiEnabled
-    ? 'Bulut yapay zekâsı açıldı. Kareler yalnızca düğmeye bastığınızda gönderilir.'
-    : 'Bulut yapay zekâsı kapatıldı. Kareler cihazdan çıkmayacak.');
-});
-$('btnExportAll').addEventListener('click', async () => {
-  const data = {
-    schema: 1, exportedAt: new Date().toISOString(),
-    memory: JSON.parse(memory.exportJSON()),
-    consents: registry.list(),
-    peopleMetadata: await secureProfiles.listProfiles(),
-    settings: { ...config },
-  };
-  downloadJson('oculus-mini-2-tum-veriler.json', JSON.stringify(data, null, 2));
-});
-let eraseArmed = false;
-$('btnEraseAll').addEventListener('click', async () => {
-  if (!eraseArmed) {
-    eraseArmed = true;
-    $('btnEraseAll').textContent = 'Emin misiniz? Tüm veriler silinecek — tekrar basın';
-    setTimeout(() => { eraseArmed = false; $('btnEraseAll').textContent = 'Tüm Verilerimi Sil'; }, 5000);
-    return;
-  }
-  eraseArmed = false;
-  $('btnEraseAll').textContent = 'Tüm Verilerimi Sil';
-  for (const p of await secureProfiles.listProfiles()) await secureProfiles.deleteProfile(p.id);
-  registry.records.clear();
-  await store.kvSet('consents', registry.exportJSON());
-  memory.clear();
-  await store.clear('memory');
-  localStorage.removeItem('om2.settings.v1');
-  enrollmentSamples = []; updateSampleUi();
-  await renderPeople(); renderConsents(); renderMemory(); renderHomeLastSeen();
-  announce('Tüm verileriniz silindi.');
-  logEvent('tüm veriler silindi');
-});
-
-// --- Ayarlar ---
-$('prefVoice').addEventListener('change', (e) => {
-  config.voiceRepliesEnabled = e.target.checked;
-  saveSettings();
-});
-$('speechRate').addEventListener('input', (e) => {
-  config.speechRate = Number(e.target.value);
-  $('speechRateVal').textContent = config.speechRate.toFixed(1);
-  saveSettings();
-});
-document.querySelectorAll('[data-font]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    config.fontScale = btn.dataset.font;
-    document.documentElement.dataset.font = config.fontScale;
-    saveSettings();
-    announce(`Yazı boyutu: ${btn.textContent}`);
-  });
-});
-$('scanIntervalSel').addEventListener('change', (e) => {
-  config.scanIntervalMs = Number(e.target.value);
-  saveSettings();
-  if (scanLoop) scanLoop.intervalMs = config.scanIntervalMs;
-});
-$('confSel').addEventListener('change', (e) => {
-  config.confidenceThreshold = Number(e.target.value);
-  saveSettings();
-});
-$('retentionSel').addEventListener('change', (e) => {
-  config.retentionDays = Number(e.target.value);
-  memory.retentionDays = config.retentionDays;
-  saveSettings();
-});
-
-// --- Tarama düğmeleri ---
-$('btnStartCam').addEventListener('click', () => void startScan());
-$('btnStopCam').addEventListener('click', () => stopScan());
-$('btnToggleScanHero').addEventListener('click', () => {
-  if (scanning) stopScan();
-  else { selectPanel('panel-camera'); void startScan(); }
-});
-$('btnAskHero').addEventListener('click', () => {
-  selectPanel('panel-assistant');
-  $('chatInput').focus();
-});
-$('btnSpeakScene').addEventListener('click', () => {
-  const tracks = tracker.active().map((t) => ({ labelTr: toTurkishLabel(t.label), bbox: t.bbox }));
-  speak(formatSceneSummary(tracks));
-});
-$('sourceSelect').addEventListener('change', async (e) => {
-  showSourceSurface(e.target.value);
-  if (scanning) {
-    stopScan({ silent: true });
-    await startScan();
-  }
-});
-$('detectorSelect').addEventListener('change', async () => {
-  showSourceSurface(currentSourceKind());
-  if ($('detectorSelect').value === 'yolo') {
-    await ensureDetector();
-    if (!yoloReady) $('detectorSelect').value = activeDetector === demoDetector ? 'demo' : 'yolo';
-  } else {
-    activeDetector = demoDetector;
-    $('homeModelStatus').textContent = 'Simülasyon algılayıcı (test amaçlı)';
-  }
-});
-window.addEventListener('resize', () => { if (scanning) fitOverlay(); });
-
-// --- Tanılama ---
-function renderDiag(stats) {
-  const list = $('diagList');
-  list.replaceChildren();
-  const s = stats || scanLoop?.stats();
-  const rows = [];
-  rows.push(`Tarama durumu: ${scanning ? 'çalışıyor' : 'kapalı'}`);
-  rows.push(`Algılayıcı: ${activeDetector === demoDetector ? 'simülasyon (test)' : activeDetector === yoloDetector && yoloReady ? 'YOLO11n yerel' : 'seçilmedi'}`);
-  rows.push(`Kaynak: ${activeSource?.label || 'yok'}`);
-  if (s) {
-    rows.push(`Ölçülen hız: ${s.measuredFps} tarama/sn (hedef aralık ${s.intervalMs} ms)`);
-    rows.push(`Tamamlanan tarama: ${s.completed} · atlanan slot: ${s.skippedSlots}`);
-    rows.push(`Süre p50: ${s.p50Ms} ms · p95: ${s.p95Ms} ms · son: ${s.lastDurationMs} ms`);
-    rows.push(`Eşzamanlı iş üst sınırı: ${s.maxConcurrent} (1 olmalı) · adaptif kademe: ${s.adaptiveLevel}`);
-  } else {
-    rows.push('Ölçüm yok (tarama başlamadı).');
-  }
-  rows.push(`Konuşma sentezi: ${speech.ttsAvailable ? 'var' : 'yok'} · konuşma tanıma: ${speech.sttAvailable ? 'var' : 'yok'}`);
-  rows.push(`Web Bluetooth: ${'bluetooth' in navigator ? 'var' : 'yok'} · IndexedDB: var`);
-  rows.push(`Yüz motoru: ${faceEngine.available ? 'hazır' : 'hazır değil'}`);
-  rows.push(`Bulut AI: ${config.cloudAiEnabled ? 'açık (izinli, düğme başına)' : 'kapalı'}`);
-  for (const r of rows) list.append(el('li', r));
-  if (navigator.storage?.estimate) {
-    navigator.storage.estimate().then((est) => {
-      const li = el('li', `Depolama kullanımı: ${((est.usage || 0) / 1048576).toFixed(2)} MB / kota ${est.quota ? `${(est.quota / 1048576).toFixed(0)} MB` : 'bilinmiyor'}`);
-      list.append(li);
-    }).catch(() => {});
-  }
-}
-$('btnSelfCheck').addEventListener('click', async () => {
-  const results = [];
-  const smoke = new Tracker();
-  const { tracks } = smoke.update([
-    makeDetection({ label: 'chair', score: 0.9, kind: 'detector', bbox: { x: 0.05, y: 0.3, w: 0.15, h: 0.3 } }),
-    makeDetection({ label: 'chair', score: 0.9, kind: 'detector', bbox: { x: 0.7, y: 0.3, w: 0.15, h: 0.3 } }),
-  ]);
-  results.push(`Takipçi öz-denetimi (2 sandalye ayrı track): ${tracks.length === 2 ? 'GEÇTİ' : 'KALDI'}`);
-  results.push(`Yapılandırma doğrulaması: ${validateConfig(config).ok ? 'GEÇTİ' : 'KALDI'}`);
-  try {
-    await store.kvSet('__selfcheck', 'ok');
-    const v = await store.kvGet('__selfcheck');
-    results.push(`Depolama yaz/oku/sil: ${v === 'ok' ? 'GEÇTİ' : 'KALDI'}`);
-  } catch { results.push('Depolama yaz/oku/sil: KALDI'); }
-  for (const f of ['../vendor/yolo11n.onnx', '../vendor/ort.all.min.mjs', '../vendor/face-api.esm.js']) {
+    let batText = "";
     try {
-      const r = await fetch(new URL(f, location.href), { method: 'HEAD' });
-      results.push(`Model dosyası ${f.split('/').pop()}: ${r.ok ? 'VAR' : 'YOK (fetch-models.mjs)'}`);
-    } catch { results.push(`Model dosyası ${f.split('/').pop()}: ulaşılamadı`); }
+      const svc = await server.getPrimaryService("battery_service");
+      const ch = await svc.getCharacteristic("battery_level");
+      const val = await ch.readValue();
+      const pct = val.getUint8(0);
+      state.batteryPercent = pct;
+      document.getElementById("homeBatText").textContent = `%${pct}`;
+      batText = ` · Pil: %${pct}`;
+    } catch (_) {}
+    bleEl.textContent = `BLE Bağlandı: ${device.name || "ANIKOLYE"}${batText}`;
+  } catch (err) {
+    bleEl.textContent = "Bluetooth bağlantısı iptal edildi veya bulunamadı.";
   }
-  const list = $('diagList');
-  list.replaceChildren(...results.map((r) => el('li', r)));
-  announce('Öz denetim tamamlandı.');
 });
 
-// --- Başlangıç ---
-async function init() {
-  // Ayarları uygula
-  $('prefVoice').checked = config.voiceRepliesEnabled;
-  $('speechRate').value = config.speechRate;
-  $('speechRateVal').textContent = Number(config.speechRate).toFixed(1);
-  $('scanIntervalSel').value = String(config.scanIntervalMs);
-  $('confSel').value = String(config.confidenceThreshold);
-  $('retentionSel').value = String(config.retentionDays);
-  $('prefCloud').checked = config.cloudAiEnabled;
-  syncFaceMaster();
-
-  // Kalıcı verileri yükle (365 gün retention ile)
-  try {
-    const saved = await store.getAll('memory');
-    for (const e of saved) {
-      memory.entries.set(e.id, {
-        id: e.id, labelTr: e.labelTr, zone: e.zone ?? null, source: e.source,
-        score: e.score ?? null, firstSeen: e.firstSeen, lastSeen: e.lastSeen,
-        observations: e.observations || 1, ...(e.note ? { note: e.note } : {}),
-      });
-    }
-  } catch { logEvent('hafıza yüklenemedi (oturum belleği kullanılacak)'); }
-  try {
-    const consentsJson = await store.kvGet('consents');
-    if (consentsJson) {
-      const data = JSON.parse(consentsJson);
-      for (const r of data.consents || []) registry.records.set(r.personId, r);
-    }
-  } catch { /* izin kaydı yoksa boş başla */ }
-
-  // BLE yeteneği
-  if ('bluetooth' in navigator) {
-    $('bleStatus').textContent = 'Web Bluetooth destekleniyor. Cihaz seçici ile kolyeyi bulabilirsiniz.';
-    $('btnBleScan').disabled = false;
-  } else {
-    $('bleStatus').textContent = 'Bu tarayıcı Web Bluetooth desteklemiyor. Yalnızca yerel kamera ve köprü kullanılabilir.';
-  }
-  if (!speech.sttAvailable) {
-    $('sttHint').textContent = 'Bu tarayıcı konuşma tanımayı desteklemiyor; sesli soru devre dışı, yazarak sorabilirsiniz.';
-  }
-  // Model varlığını ön kontrol (indirme yapmadan)
-  try {
-    const probe = await fetch(new URL('../vendor/yolo11n.onnx', location.href), { method: 'HEAD' });
-    $('homeModelStatus').textContent = probe.ok
-      ? 'YOLO11n dosyası hazır (ilk taramada yüklenecek)'
-      : 'YOLO11n yüklü değil — scripts/fetch-models.mjs çalıştırın';
-  } catch {
-    $('homeModelStatus').textContent = 'Model durumu bilinmiyor (dosya kontrol edilemedi)';
-  }
-  // API durumu (aynı kökte /v1 varsa dev vekili çalışıyor demektir)
-  try {
-    const res = await fetch('/v1/health');
-    $('homeApiStatus').textContent = res.ok ? 'Yerel API bağlı (geliştirme vekili)' : 'Yerel mod (sunucusuz çalışır)';
-  } catch {
-    $('homeApiStatus').textContent = 'Yerel mod (sunucusuz çalışır)';
-  }
-
-  renderHomeLastSeen();
-  renderMemory();
-  await renderPeople();
-  renderConsents();
-  renderDiag(null);
-  $('headerStatus').textContent = 'Yerel mod';
-  addBubble('Merhaba. Ben Oculus Mini 2 asistanıyım. Nasıl yardımcı olabilirim? "Bana yardım et" yazarak yeteneklerimi öğrenebilirsiniz.', 'assistant', 'yerel bilgi');
-  logEvent('uygulama başlatıldı');
-
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {
-      logEvent('service worker kaydedilemedi (ortam desteklemiyor olabilir)');
-    });
-  }
-  if (speech.ttsAvailable) window.speechSynthesis.getVoices();
+// --- 0,5 SANİYELİK OTOMATİK TARAMA ---
+function startAutoScanLoop() {
+  if (state.scanTimer) clearInterval(state.scanTimer);
+  state.scanTimer = setInterval(() => {
+    if (state.autoScan && isCameraRunning()) runScan(false);
+  }, 500);
 }
 
-void init();
+function getActiveVisualElement() {
+  if (state.ipTimer && ipImg.complete && ipImg.naturalWidth > 0) return { el: ipImg, w: ipImg.naturalWidth, h: ipImg.naturalHeight };
+  if (state.camStream && video.readyState >= 2) return { el: video, w: video.videoWidth, h: video.videoHeight };
+  return null;
+}
+
+function captureThumbnail(maxW = 240) {
+  const src = getActiveVisualElement();
+  if (!src) return null;
+  const c = document.createElement("canvas");
+  const scale = maxW / src.w;
+  c.width = maxW;
+  c.height = Math.round(src.h * scale);
+  c.getContext("2d").drawImage(src.el, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.65);
+}
+
+function updateCameraBoxAspect(w, h) {
+  if (!w || !h) return;
+  const mainBox = document.getElementById("mainCameraBox");
+  const pBox = document.getElementById("personCamBox");
+  if (mainBox) mainBox.style.aspectRatio = `${w} / ${h}`;
+  if (pBox) pBox.style.aspectRatio = `${w} / ${h}`;
+}
+
+async function enableWakeLock() {
+  if (!state.backgroundMode || !("wakeLock" in navigator)) return;
+  try {
+    state.wakeLock = await navigator.wakeLock.request("screen");
+  } catch (_) {}
+}
+
+function releaseWakeLock() {
+  if (state.wakeLock) {
+    state.wakeLock.release().catch(() => {});
+    state.wakeLock = null;
+  }
+}
+
+const ANIMAL_LABELS = new Set(["köpek", "kedi", "kuş", "at", "koyun", "inek", "ayı", "fil", "zebra", "zürafa"]);
+const STRICT_LABELS = new Set(["araba", "otobüs", "kamyon", "motosiklet", "tren", "uçak", "tekne", "bıçak", "makas", "trafik ışığı"]);
+
+function computeIoU(a, b) {
+  const [ax, ay, aw, ah] = a;
+  const [bx, by, bw, bh] = b;
+  const x1 = Math.max(ax, bx);
+  const y1 = Math.max(ay, by);
+  const x2 = Math.min(ax + aw, bx + bw);
+  const y2 = Math.min(ay + ah, by + bh);
+  if (x2 <= x1 || y2 <= y1) return 0;
+  const inter = (x2 - x1) * (y2 - y1);
+  const union = aw * ah + bw * bh - inter;
+  return union > 0 ? inter / union : 0;
+}
+
+function getDirectionAndDistance(bbox, frameW, frameH) {
+  if (!bbox || !frameW || !frameH) return "";
+  const [x, , w, h] = bbox;
+  const cx = (x + w / 2) / frameW;
+  const areaRatio = (w * h) / (frameW * frameH);
+  const dir = cx < 0.36 ? "solda" : cx > 0.64 ? "sağda" : "önünüzde";
+  const dist = areaRatio >= 0.30 ? "çok yakın" : areaRatio >= 0.12 ? "yakında" : areaRatio >= 0.04 ? "orta mesafede" : "uzakta";
+  return `${dir}, ${dist}`;
+}
+
+function boxesOverlap(a, b) {
+  const [ax, ay, aw, ah] = a;
+  const [bx, by, bw, bh] = b;
+  return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+}
+
+function renderTrackedOverlay() {
+  const now = Date.now();
+  const TTL_MS = 1800; // Nesne/yuz kaybolduktan sonra 1.8 sn sabit kalir, 1ms'de kaybolmaz
+  state.trackedObjects = state.trackedObjects.filter((o) => now - o.lastSeenAt <= TTL_MS);
+  state.trackedFaces = state.trackedFaces.filter((f) => now - f.lastSeenAt <= TTL_MS);
+
+  if (!overlay.width || !overlay.height) return;
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  ctx.lineWidth = 2.5;
+  ctx.font = "bold 14px system-ui, sans-serif";
+
+  for (const o of state.trackedObjects) {
+    const [x, y, w, h] = o.bbox;
+    const displayLabel = state.verifiedOverrides[o.label]?.realLabel || o.label;
+    ctx.strokeStyle = o.verified ? "#a78bfa" : "#0ea5e9";
+    ctx.strokeRect(x, y, w, h);
+    const tag = `${displayLabel} %${Math.round(o.confidence * 100)}`;
+    ctx.fillStyle = o.verified ? "rgba(167,139,250,0.9)" : "rgba(14,165,233,0.88)";
+    ctx.fillRect(x, Math.max(0, y - 22), ctx.measureText(tag).width + 10, 20);
+    ctx.fillStyle = "#04131d";
+    ctx.fillText(tag, x + 5, Math.max(14, y - 7));
+  }
+
+  for (const f of state.trackedFaces) {
+    const box = f.box;
+    const known = f.matched;
+    ctx.strokeStyle = known ? "#10b981" : "#f59e0b";
+    ctx.strokeRect(box.x, box.y, box.width, box.height);
+    const label = known ? `${f.name} (%${Math.round(f.confidence * 100)})` : "Tanınmayan Kişi";
+    ctx.fillStyle = known ? "rgba(16,185,129,0.92)" : "rgba(245,158,11,0.92)";
+    ctx.fillRect(box.x, Math.max(0, box.y - 22), ctx.measureText(label).width + 10, 20);
+    ctx.fillStyle = "#04131d";
+    ctx.fillText(label, box.x + 5, Math.max(14, box.y - 7));
+  }
+}
+
+// Arka arkaya ayni nesne 8+ kez gorulurse tekil sirayla Gemini ile dogrula (takilma yapmaz)
+async function maybeVerifyRepeatedObject(rawLabel) {
+  if (state.isVerifyingWithGemini || rawLabel === "kişi") return;
+  const settings = getLocalSettings();
+  if (!settings.gemini_api_key || settings.offline_mode === "true") return;
+
+  const prev = state.verifiedOverrides[rawLabel];
+  if (prev && Date.now() - prev.at < 120000) return; // 2 dk icinde tekrar sorma
+
+  state.isVerifyingWithGemini = true;
+  try {
+    const imgB64 = captureThumbnail(400);
+    if (!imgB64) return;
+    const prompt = `Kameradaki nesne yerel model tarafindan '${rawLabel}' olarak etiketlendi. Bu goruntudeki ana nesne gercekten '${rawLabel}' mi, yoksa baska bir sey mi (orn: dolap, masa, kumanda)? Sadece tek kisa Turkce isim ve ne oldugunu yaz (ornek: dolap - esya saklamak icin kullanilir).`;
+    const r = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": settings.gemini_api_key,
+        },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: "image/jpeg", data: imgB64.split(",")[1] } }] }],
+        }),
+      }
+    );
+    const data = await r.json();
+    const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    if (txt) {
+      const shortName = txt.split("-")[0].split(".")[0].trim().toLowerCase().slice(0, 28);
+      state.verifiedOverrides[rawLabel] = { realLabel: shortName || rawLabel, note: txt, at: Date.now() };
+      document.getElementById("homeFeedback").textContent = `Gemini doğruladı: ${txt}`;
+    }
+  } catch (_) {
+  } finally {
+    state.isVerifyingWithGemini = false;
+  }
+}
+
+async function runScan(forceSave = false) {
+  const src = getActiveVisualElement();
+  if (!src || state.isScanning) return;
+  state.isScanning = true;
+  document.getElementById("scanTimerText").textContent = "Taranıyor...";
+
+  try {
+    if (state.lastFrameW !== src.w || state.lastFrameH !== src.h) {
+      updateCameraBoxAspect(src.w, src.h);
+      overlay.width = src.w;
+      overlay.height = src.h;
+      state.lastFrameW = src.w;
+      state.lastFrameH = src.h;
+    }
+
+    // 1. Hızlı Nesne Tanıma (COCO-SSD lite_mobilenet_v2 — %31 güven eşiği)
+    let rawObjects = [];
+    if (state.cocoModel) {
+      const preds = await state.cocoModel.detect(src.el, 12, 0.31);
+      for (const p of preds) {
+        const trName = TR_LABELS[p.class] || p.class;
+        rawObjects.push({ label: trName, confidence: Number(p.score.toFixed(2)), bbox: p.bbox });
+      }
+    }
+
+    // 2. Yüz Algılama & 128-D Eşleştirme (IoU + süre önbelleği ile gereksiz descriptor hesabını atla)
+    state.scanCount = (state.scanCount || 0) + 1;
+    const nowMs = Date.now();
+    const FACE_REVERIFY_MS = 2500;
+    let faceDetections = [];
+    let matchedFaces = [];
+    let didRunFaceScan = false;
+    if (state.faceReady && (forceSave || state.scanCount % 2 === 1)) {
+      didRunFaceScan = true;
+      const faces = await faceapi
+        .detectAllFaces(src.el, new faceapi.TinyFaceDetectorOptions({ inputSize: 192, scoreThreshold: 0.45 }))
+        .withFaceLandmarks()
+        .withFaceDescriptors();
+      faceDetections = faces;
+      const reused = [];
+      const toComputeIdx = [];
+      const toComputeDesc = [];
+
+      faces.forEach((f, idx) => {
+        const fBox = [f.detection.box.x, f.detection.box.y, f.detection.box.width, f.detection.box.height];
+        const prev = state.trackedFaces.find((tf) => {
+          const pBox = [tf.box.x, tf.box.y, tf.box.width, tf.box.height];
+          return tf.matched && (nowMs - (tf.verifiedAt || 0) < FACE_REVERIFY_MS) && computeIoU(fBox, pBox) > 0.45;
+        });
+        if (!forceSave && prev) {
+          reused[idx] = { matched: true, name: prev.name, relation: prev.relation, confidence: prev.confidence, verifiedAt: prev.verifiedAt };
+        } else {
+          toComputeIdx.push(idx);
+          toComputeDesc.push(Array.from(f.descriptor));
+        }
+      });
+
+      const computed = toComputeDesc.length ? matchFacesLocal(toComputeDesc) : [];
+      computed.forEach((res, i) => {
+        reused[toComputeIdx[i]] = { ...res, verifiedAt: nowMs };
+      });
+      matchedFaces = reused;
+    }
+
+    // Yüz kutularını sürekli takip listesine güncelle (yanıp sönme yok, kaybolunca temizlenir)
+    if (didRunFaceScan) {
+      if (faceDetections.length > 0) {
+        state.trackedFaces = faceDetections.map((f, idx) => ({
+          box: f.detection.box,
+          matched: matchedFaces[idx]?.matched || false,
+          name: matchedFaces[idx]?.name || null,
+          relation: matchedFaces[idx]?.relation || "",
+          confidence: matchedFaces[idx]?.confidence || 0,
+          verifiedAt: matchedFaces[idx]?.verifiedAt || nowMs,
+          lastSeenAt: nowMs,
+        }));
+        state.latestFaces = matchedFaces;
+      } else {
+        state.latestFaces = [];
+      }
+    }
+
+    // İnsan/yüz varken hayvan yanlış sınıflandırmasını engelle + STRICT_LABELS için yüksek eşik (%55)
+    const personBoxes = rawObjects.filter((o) => o.label === "kişi").map((o) => o.bbox);
+    const faceBoxes = state.trackedFaces.map((f) => [f.box.x, f.box.y, f.box.width, f.box.height]);
+    const detectedObjects = rawObjects.filter((o) => {
+      if (STRICT_LABELS.has(o.label) && o.confidence < 0.55) return false;
+      if (!ANIMAL_LABELS.has(o.label)) return true;
+      if (o.confidence < 0.72) return false;
+      const overlapsHuman = [...personBoxes, ...faceBoxes].some((hb) => boxesOverlap(o.bbox, hb));
+      return !overlapsHuman;
+    });
+
+    // Yedek Sınıflandırıcı: Sadece kadrajda hiç nesne ve hiç insan/yüz yoksa hafif MobileNet çalışsın
+    if (state.mobilenetModel && detectedObjects.length === 0 && state.trackedFaces.length === 0 && (forceSave || state.scanCount % 2 === 0)) {
+      const clsPreds = await state.mobilenetModel.classify(src.el, 3);
+      for (const c of clsPreds) {
+        if (c.probability < 0.38) continue;
+        const tr = translateImageNet(c.className);
+        if (tr) {
+          detectedObjects.push({
+            label: tr,
+            confidence: Number(c.probability.toFixed(2)),
+            bbox: [src.w * 0.22, src.h * 0.22, src.w * 0.56, src.h * 0.56],
+          });
+          break;
+        }
+      }
+    }
+
+    // Sürekli takip listesini güncelle + art arda görülme sayacı (streak)
+    const activeSet = new Set(detectedObjects.map((o) => o.label));
+    for (const k of Object.keys(state.seenStreaks)) {
+      if (!activeSet.has(k)) state.seenStreaks[k] = 0;
+    }
+    for (const o of detectedObjects) {
+      state.seenStreaks[o.label] = (state.seenStreaks[o.label] || 0) + 1;
+      const existingIdx = state.trackedObjects.findIndex((t) => t.label === o.label);
+      const entry = {
+        label: o.label,
+        confidence: o.confidence,
+        bbox: o.bbox,
+        verified: Boolean(state.verifiedOverrides[o.label]),
+        lastSeenAt: nowMs,
+      };
+      if (existingIdx >= 0) state.trackedObjects[existingIdx] = entry;
+      else state.trackedObjects.push(entry);
+
+      // Arka arkaya 8 kez aynı şeyi gördüyse tekil sırayla Gemini'ye doğrulat
+      if (state.seenStreaks[o.label] >= 8) {
+        maybeVerifyRepeatedObject(o.label);
+      }
+    }
+
+    const now = new Date();
+    const nowEpoch = nowMs / 1000;
+    const ts = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 8)}`;
+    state.lastScanAt = now.toTimeString().slice(0, 8);
+    state.latestObjects = detectedObjects;
+    if (didRunFaceScan) {
+      state.latestFaces = matchedFaces;
+    }
+
+    // 3. Hafızaya Kaydet (En az 2 kez art arda görülme + 15 sn soğuma süresi; thumbnail yalnızca gerektiğinde üretilir)
+    const toSave = detectedObjects.filter((o) => {
+      if (!forceSave && (state.seenStreaks[o.label] || 0) < 2) return false;
+      const finalLabel = state.verifiedOverrides[o.label]?.realLabel || o.label;
+      const lastT = state.lastSavedAt[finalLabel] || 0;
+      return forceSave || (nowEpoch - lastT >= 15);
+    });
+    if (toSave.length > 0) {
+      const thumb = captureThumbnail(220);
+      const objs = getLocalObjects();
+      for (const o of toSave) {
+        const finalLabel = state.verifiedOverrides[o.label]?.realLabel || o.label;
+        objs.unshift({
+          id: Date.now() + Math.floor(Math.random() * 1000),
+          label: finalLabel,
+          confidence: o.confidence,
+          captured_at: ts,
+          image_thumb: thumb,
+        });
+        state.lastSavedAt[finalLabel] = nowEpoch;
+      }
+      setLocalObjects(objs);
+    }
+
+    renderTrackedOverlay();
+
+    const summary = [];
+    if (state.trackedObjects.length) {
+      summary.push("Nesneler: " + [...new Set(state.trackedObjects.map((o) => state.verifiedOverrides[o.label]?.realLabel || o.label))].join(", "));
+    }
+    if (state.trackedFaces.length) {
+      summary.push("Yüz: " + state.trackedFaces.map((f) => (f.matched ? f.name : "Tanınmayan kişi")).join(", "));
+    }
+    document.getElementById("homeFeedback").textContent = summary.length ? summary.join(" · ") : "Kamerada nesne veya yüz bekleniyor...";
+    document.getElementById("scanTimerText").textContent = `Son tarama: ${state.lastScanAt}`;
+  } catch (err) {
+    console.error(err);
+  } finally {
+    state.isScanning = false;
+  }
+}
+
+// --- 3 SEVİYELİ YAPAY ZEKA YÖNLENDİRİCİ (İSTEMCİ TARAFI) ---
+async function routeQuestionLocal(question, phoneAiApproved = false) {
+  const qRaw = question.trim();
+  const q = normalizeTr(qRaw);
+  const settings = getLocalSettings();
+  const offline = settings.offline_mode === "true";
+
+  if (["merhaba", "selam", "gunaydin", "nasilsin"].some((w) => q.includes(w))) {
+    const camMsg = isCameraRunning() ? "Kameram açık ve çevreyi tarıyorum." : "Kamerayı başlatırsanız çevreyi tarayabilirim.";
+    return { level_name: "Seviye 1 - Sesli Asistan", answer: `Merhaba! Ben Oculus Mini. ${camMsg}` };
+  }
+
+  if (["saat kac", "saati soyle"].some((w) => q.includes(w))) {
+    return { level_name: "Seviye 1 - Hazır Cevap", answer: `Şu an saat ${new Date().toTimeString().slice(0, 5)}.` };
+  }
+
+  if (["pil", "sarj", "batarya"].some((w) => q.includes(w))) {
+    if (state.batteryPercent === null) {
+      return { level_name: "Seviye 1 - Hazır Cevap", answer: "Bu cihazda tarayıcı pil bilgisini paylaşmıyor." };
+    }
+    return { level_name: "Seviye 1 - Hazır Cevap", answer: `Cihaz pil seviyesi yüzde ${state.batteryPercent}.` };
+  }
+
+  if (["bu kisi kim", "karsimda kim", "kim var", "onumdeki kim"].some((w) => q.includes(w))) {
+    if (!isCameraRunning()) return { level_name: "Seviye 2 - Yüz Tanıma", answer: "Kamera kapalı. Önce kamerayı başlatın." };
+    if (!state.latestFaces.length) return { level_name: "Seviye 2 - Yüz Tanıma", answer: "Şu an kamerada bir yüz göremiyorum." };
+    const matched = state.latestFaces.filter((f) => f.matched);
+    if (matched.length) {
+      return { level_name: "Seviye 2 - Yüz Tanıma (128-D)", answer: `Karşınızda ${matched.map((m) => `${m.name} (${m.relation})`).join(", ")} var.` };
+    }
+    return { level_name: "Seviye 2 - Yüz Tanıma", answer: "Bir yüz algıladım ancak kayıtlı kişiler arasında güvenilir eşleşme bulamadım." };
+  }
+
+  if (["onumde ne var", "ne goruyorsun", "su an ne var"].some((w) => q.includes(w))) {
+    if (!isCameraRunning()) return { level_name: "Seviye 2 - Görüntü Analizi", answer: "Kamera açık değil. Önce kamerayı başlatın." };
+    const parts = [];
+    const activeObjs = state.trackedObjects.length ? state.trackedObjects : state.latestObjects;
+    if (activeObjs.length) {
+      const seen = new Set();
+      const descs = [];
+      for (const o of activeObjs) {
+        const name = state.verifiedOverrides[o.label]?.realLabel || o.label;
+        if (seen.has(name)) continue;
+        seen.add(name);
+        const pos = getDirectionAndDistance(o.bbox, state.lastFrameW, state.lastFrameH);
+        descs.push(pos ? `${pos} ${name}` : name);
+      }
+      parts.push(`${descs.join(", ")} görüyorum`);
+    }
+    const matched = state.trackedFaces.filter((f) => f.matched);
+    if (matched.length) parts.push(`ayrıca ${matched.map((m) => m.name).join(", ")} burada`);
+    return {
+      level_name: "Seviye 2 - Canlı Tarama",
+      answer: parts.length ? `Şu an ${parts.join(" ve ")}.` : "Şu an net tanımlayabildiğim bir nesne yok.",
+    };
+  }
+
+  if (["en son ne", "son gorulen"].some((w) => q.includes(w))) {
+    const objs = getLocalObjects();
+    if (!objs.length) return { level_name: "Seviye 2 - Hafıza", answer: "Hafızada henüz kayıtlı nesne yok." };
+    const r = objs[0];
+    return { level_name: "Seviye 2 - Hafıza", answer: `En son saat ${r.captured_at.split(" ")[1].slice(0, 5)} sıralarında ${r.label} algıladım.` };
+  }
+
+  if (["nerede", "nerde", "gordun", "bul"].some((w) => q.includes(w))) {
+    const objs = getLocalObjects();
+    const matched = objs.find((o) => q.includes(normalizeTr(o.label)));
+    if (matched) {
+      return {
+        level_name: "Seviye 2 - Hafıza Sorgusu",
+        answer: `${matched.label} en son saat ${matched.captured_at.split(" ")[1].slice(0, 5)} sıralarında görüldü. (Bu bilgi son görüntülendiği zamanı gösterir.)`,
+      };
+    }
+    return { level_name: "Seviye 2 - Hafıza Sorgusu", answer: "Hafızada bu nesneye ait kamera kaydı henüz yok." };
+  }
+
+  // Seviye 3: Telefon Destekli Gemini
+  if (offline) {
+    return { level_name: "Seviye 3 - Çevrimdışı", answer: "Çevrimdışı mod aktif. Bu soruyu internet olmadan yanıtlayamıyorum." };
+  }
+  if (settings.allow_phone_ai === "never") {
+    return { level_name: "Seviye 3 - İzin Kapalı", answer: "Gizlilik ayarlarından telefon destekli yapay zekâ kapalı." };
+  }
+  if (settings.allow_phone_ai === "ask" && !phoneAiApproved) {
+    return {
+      level_name: "Seviye 3 - İzin Gerekiyor",
+      answer: "Bu soruyu yerel modellerle yanıtlayamıyorum. Canlı görüntüyle telefon destekli yapay zekâ kullanmama izin verir misiniz?",
+      needs_permission: true,
+      pending_question: qRaw,
+    };
+  }
+  if (!settings.gemini_api_key) {
+    // Abartmadan sadece soruldugunda ucretsiz Turkce Wikipedia ozetine bak
+    try {
+      const topic = qRaw.replace(/(nedir|kimdir|ne demek|ne ise yarar|hakkinda|\?)/gi, "").trim();
+      if (topic.length >= 2) {
+        const wr = await fetch(`https://tr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topic)}`);
+        if (wr.ok) {
+          const wdata = await wr.json();
+          if (wdata.extract) {
+            const shortTxt = wdata.extract.split(". ").slice(0, 2).join(". ") + ".";
+            return { level_name: "Seviye 3 - İnternet Bilgi Özeti", answer: shortTxt };
+          }
+        }
+      }
+    } catch (_) {}
+    const curObjs = state.trackedObjects.map((o) => state.verifiedOverrides[o.label]?.realLabel || o.label);
+    return {
+      level_name: "Seviye 3 - Yerel Asistan",
+      answer: curObjs.length
+        ? `Şu an kamerada ${[...new Set(curObjs)].join(", ")} görüyorum. Daha detaylı analiz için Gizlilik sekmesinden Gemini API anahtarı ekleyebilirsiniz.`
+        : "Sorunuzu duydum. Daha derin görsel analiz için Gizlilik sekmesinden Gemini API anahtarı ekleyebilirsiniz.",
+    };
+  }
+
+  try {
+    const imgB64 = isCameraRunning() ? captureThumbnail(480) : null;
+    const parts = [{ text: `Sen Oculus Mini akıllı kolye asistanısın. Kısa ve doğal Türkçe yanıt ver. Soru: ${qRaw}` }];
+    if (imgB64) parts.push({ inline_data: { mime_type: "image/jpeg", data: imgB64.split(",")[1] } });
+    const r = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": settings.gemini_api_key,
+        },
+        body: JSON.stringify({ contents: [{ parts }] }),
+      }
+    );
+    const data = await r.json();
+    const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "Yanıt alınamadı.";
+    return { level_name: "Seviye 3 - Gemini Canlı Analiz", answer: txt };
+  } catch (err) {
+    return { level_name: "Seviye 3 - Hata", answer: "Yapay zekâ servisine bağlanılamadı." };
+  }
+}
+
+// --- SOHBET & SES ---
+function addChatBubble(role, text, meta = "") {
+  const log = document.getElementById("chatLog");
+  const div = document.createElement("div");
+  div.className = `chat-bubble ${role}`;
+  const metaRow = document.createElement("div");
+  metaRow.className = "chat-meta";
+  const who = document.createElement("span");
+  who.textContent = role === "user" ? "Siz" : "Oculus Mini";
+  const badgeWrap = document.createElement("span");
+  if (meta) {
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = meta;
+    badgeWrap.appendChild(badge);
+  }
+  metaRow.append(who, badgeWrap);
+  const body = document.createElement("div");
+  body.textContent = text;
+  div.append(metaRow, body);
+  log.prepend(div);
+}
+
+async function askQuestion(question, phoneAiApproved = false) {
+  const q = question.trim();
+  if (!q) return;
+  document.getElementById("questionInput").value = "";
+  if (!phoneAiApproved) addChatBubble("user", q);
+
+  const res = await routeQuestionLocal(q, phoneAiApproved);
+  addChatBubble("bot", res.answer, res.level_name);
+
+  const permBox = document.getElementById("permissionBox");
+  if (res.needs_permission) {
+    state.pendingQuestion = res.pending_question;
+    permBox.classList.remove("hidden");
+  } else {
+    state.pendingQuestion = null;
+    permBox.classList.add("hidden");
+  }
+
+  speak(res.answer, () => {
+    if (state.handsfree && !res.needs_permission) startVoiceListening();
+  });
+}
+
+function startVoiceListening() {
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRec) { alert("Tarayıcınız sesli konuşmayı desteklemiyor (Chrome/Edge önerilir)."); return; }
+  const rec = new SpeechRec();
+  rec.lang = "tr-TR";
+  const micBtn = document.getElementById("btnMic");
+  micBtn.classList.add("listening");
+  rec.onresult = (ev) => askQuestion(ev.results[0][0].transcript);
+  rec.onend = () => micBtn.classList.remove("listening");
+  rec.onerror = () => micBtn.classList.remove("listening");
+  rec.start();
+}
+
+// --- KİŞİ KAYDI ---
+document.getElementById("btnCaptureFace").addEventListener("click", async () => {
+  const src = getActiveVisualElement();
+  if (!src || !state.faceReady) {
+    alert("Önce kamerayı başlatın ve yüz modelinin yüklenmesini bekleyin.");
+    return;
+  }
+  const statusEl = document.getElementById("faceSampleStatus");
+  statusEl.textContent = "Yüz algılanıyor...";
+  try {
+    const det = await faceapi
+      .detectSingleFace(src.el, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }))
+      .withFaceLandmarks()
+      .withFaceDescriptor();
+    if (!det) { statusEl.textContent = "Yüz bulunamadı, kameraya bakın."; return; }
+    state.pendingFaceEmbedding = Array.from(det.descriptor);
+    state.pendingFaceThumb = captureThumbnail(160);
+    statusEl.textContent = "✓ 128-D yüz vektörü alındı!";
+  } catch (err) {
+    console.error("Yüz örneği hatası:", err);
+    statusEl.textContent = "Yüz alınırken hata oluştu. Tekrar deneyin.";
+  }
+});
+
+document.getElementById("btnAddPerson").addEventListener("click", () => {
+  const name = document.getElementById("personName").value.trim();
+  const relation = document.getElementById("personRel").value.trim();
+  const consent = document.getElementById("personConsent").checked;
+  if (!name || !consent) { alert("Kişi adı ve açık izin onayı zorunludur."); return; }
+  if (!state.pendingFaceEmbedding) { alert("Önce kameradan yüz örneği alın."); return; }
+
+  const ppl = getLocalPeople();
+  ppl.unshift({
+    id: Date.now(),
+    name,
+    relation,
+    embedding: state.pendingFaceEmbedding,
+    photo_thumb: state.pendingFaceThumb,
+  });
+  setLocalPeople(ppl);
+  state.pendingFaceEmbedding = null;
+  state.pendingFaceThumb = null;
+  document.getElementById("personName").value = "";
+  document.getElementById("personRel").value = "";
+  document.getElementById("personConsent").checked = false;
+  document.getElementById("faceSampleStatus").textContent = "Henüz yüz alınmadı";
+  renderMemory();
+});
+
+// --- HAFIZA & ARAYÜZ ---
+function renderMemory() {
+  const objs = getLocalObjects();
+  const ppl = getLocalPeople();
+  document.getElementById("objectList").innerHTML = objs.length
+    ? objs.map((o) => `
+      <div class="memory-item">
+        <div class="memory-left">
+          ${o.image_thumb ? `<img class="thumb-img" src="${escapeHtml(o.image_thumb)}" alt="${escapeHtml(o.label)}" />` : ""}
+          <div><h3>${escapeHtml(o.label)}</h3><p>${escapeHtml(o.captured_at)} · Güven: %${Math.round(o.confidence * 100)}</p></div>
+        </div>
+        <button class="del-btn" onclick="deleteObject(${Number(o.id)})">Sil</button>
+      </div>`).join("")
+    : `<div class="card"><p class="muted">Henüz kaydedilmiş nesne yok.</p></div>`;
+
+  document.getElementById("peopleList").innerHTML = ppl.length
+    ? ppl.map((p) => `
+      <div class="memory-item">
+        <div class="memory-left">
+          ${p.photo_thumb ? `<img class="thumb-img" src="${escapeHtml(p.photo_thumb)}" alt="${escapeHtml(p.name)}" />` : ""}
+          <div><h3>${escapeHtml(p.name)}</h3><p>${escapeHtml(p.relation || "İzinli kişi")} · 128-D Yüz Kayıtlı</p></div>
+        </div>
+        <button class="del-btn" onclick="deletePerson(${Number(p.id)})">Sil</button>
+      </div>`).join("")
+    : `<div class="card"><p class="muted">Henüz izinli kişi eklenmedi.</p></div>`;
+}
+
+window.deleteObject = (id) => { setLocalObjects(getLocalObjects().filter((o) => o.id !== id)); renderMemory(); };
+window.deletePerson = (id) => { setLocalPeople(getLocalPeople().filter((p) => p.id !== id)); renderMemory(); };
+
+function applySettings() {
+  const s = getLocalSettings();
+  document.body.classList.toggle("large-text", s.large_text === "true");
+  document.body.classList.toggle("high-contrast", s.high_contrast === "true");
+  document.getElementById("selectPhoneAi").value = s.allow_phone_ai;
+  document.getElementById("chkOffline").checked = s.offline_mode === "true";
+  state.autoTts = s.auto_tts !== "false";
+  document.getElementById("chkAutoTts").checked = state.autoTts;
+  state.autoScan = s.auto_scan !== "false";
+  document.getElementById("chkAutoScan").checked = state.autoScan;
+  state.backgroundMode = s.background_mode !== "false";
+  document.getElementById("chkBackgroundMode").checked = state.backgroundMode;
+  if (s.gemini_api_key) document.getElementById("inputGeminiKey").placeholder = "Kayıtlı API anahtarı mevcut";
+}
+
+// Sekme geçişleri
+document.querySelectorAll(".src-tab").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    document.querySelectorAll(".src-tab").forEach((t) => t.classList.remove("active"));
+    document.querySelectorAll(".src-panel").forEach((p) => p.classList.add("hidden"));
+    tab.classList.add("active");
+    state.activeSource = tab.dataset.src;
+    document.getElementById(`panel-${state.activeSource}`).classList.remove("hidden");
+  });
+});
+
+document.querySelectorAll(".nav-btn").forEach((b) => {
+  b.addEventListener("click", () => {
+    document.querySelectorAll(".screen").forEach((s) => s.classList.remove("active"));
+    document.querySelectorAll(".nav-btn").forEach((n) => n.classList.remove("active"));
+    document.getElementById(`screen-${b.dataset.target}`).classList.add("active");
+    b.classList.add("active");
+    if (b.dataset.target === "objects" || b.dataset.target === "people") renderMemory();
+  });
+});
+
+document.getElementById("btnToggleCam").addEventListener("click", () => {
+  if (isCameraRunning()) {
+    stopAllCameras();
+    return;
+  }
+  if (state.activeSource === "ip") {
+    document.getElementById("btnStartIpCam").click();
+  } else if (state.activeSource === "phone") {
+    document.getElementById("btnJoinPhoneCam").click();
+  } else {
+    startLocalCamera();
+  }
+});
+document.getElementById("cameraSelect").addEventListener("change", () => { if (state.camStream && state.activeSource === "local") startLocalCamera(); });
+document.getElementById("btnManualScan").addEventListener("click", () => runScan(true));
+document.getElementById("btnGoAssistant").addEventListener("click", () => document.getElementById("nav-assistant").click());
+document.getElementById("btnSendQuestion").addEventListener("click", () => askQuestion(document.getElementById("questionInput").value));
+document.getElementById("questionInput").addEventListener("keydown", (e) => { if (e.key === "Enter") askQuestion(e.target.value); });
+document.getElementById("btnMic").addEventListener("click", startVoiceListening);
+document.querySelectorAll(".quick-btn").forEach((b) => b.addEventListener("click", () => askQuestion(b.dataset.q)));
+
+document.getElementById("btnPermAllow").addEventListener("click", () => { if (state.pendingQuestion) askQuestion(state.pendingQuestion, true); });
+document.getElementById("btnPermDeny").addEventListener("click", () => {
+  document.getElementById("permissionBox").classList.add("hidden");
+  addChatBubble("bot", "İzin verilmediği için telefon destekli analiz yapılmadı.");
+});
+
+document.getElementById("chkAutoScan").addEventListener("change", (e) => { state.autoScan = e.target.checked; saveLocalSettings({ auto_scan: String(e.target.checked) }); });
+document.getElementById("chkHandsfree").addEventListener("change", (e) => { state.handsfree = e.target.checked; if (state.handsfree) startVoiceListening(); });
+document.getElementById("btnLargeText").addEventListener("click", () => { saveLocalSettings({ large_text: String(!document.body.classList.contains("large-text")) }); applySettings(); });
+document.getElementById("btnHighContrast").addEventListener("click", () => { saveLocalSettings({ high_contrast: String(!document.body.classList.contains("high-contrast")) }); applySettings(); });
+document.getElementById("selectPhoneAi").addEventListener("change", (e) => saveLocalSettings({ allow_phone_ai: e.target.value }));
+document.getElementById("chkAutoTts").addEventListener("change", (e) => { state.autoTts = e.target.checked; saveLocalSettings({ auto_tts: String(e.target.checked) }); });
+document.getElementById("chkBackgroundMode").addEventListener("change", (e) => {
+  state.backgroundMode = e.target.checked;
+  saveLocalSettings({ background_mode: String(e.target.checked) });
+  if (state.backgroundMode && isCameraRunning()) enableWakeLock();
+  else releaseWakeLock();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && state.backgroundMode && isCameraRunning() && !state.wakeLock) {
+    enableWakeLock();
+  }
+});
+document.getElementById("chkOffline").addEventListener("change", (e) => saveLocalSettings({ offline_mode: String(e.target.checked) }));
+document.getElementById("btnSaveKey").addEventListener("click", () => {
+  const val = document.getElementById("inputGeminiKey").value.trim();
+  if (!val) {
+    alert("Lütfen geçerli bir Gemini API anahtarı girin.");
+    return;
+  }
+  saveLocalSettings({ gemini_api_key: val });
+  document.getElementById("inputGeminiKey").value = "";
+  alert("API anahtarı tarayıcıya kaydedildi.");
+  applySettings();
+});
+document.getElementById("btnClearAll").addEventListener("click", () => {
+  if (!confirm("Tüm nesne ve kişi kayıtları silinsin mi?")) return;
+  localStorage.removeItem(LS_KEYS.OBJECTS);
+  localStorage.removeItem(LS_KEYS.PEOPLE);
+  state.lastSavedAt = {};
+  renderMemory();
+});
+
+if ("getBattery" in navigator) {
+  navigator.getBattery().then((bat) => {
+    const upd = () => {
+      state.batteryPercent = Math.round(bat.level * 100);
+      state.batteryCharging = bat.charging;
+      document.getElementById("homeBatText").textContent = `%${state.batteryPercent}${bat.charging ? " ⚡" : ""}`;
+    };
+    upd();
+    bat.addEventListener("levelchange", upd);
+    bat.addEventListener("chargingchange", upd);
+  }).catch(() => {});
+}
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
+
+applySettings();
+refreshCameraList();
+loadModels();

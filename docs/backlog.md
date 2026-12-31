@@ -4,6 +4,9 @@ Her iş; değişen dosyalar, test ve kalan risk ile kapanır. "UI bitti" yerine 
 
 ## Tamamlandı (kod + test kanıtlı)
 
+- [x] Arayüz kabuğu V1 ana sitesinden **birebir** geçirildi (SHA-256 sabitli) — bkz. `docs/design.md`
+- [ ] Üst katman: kabuğa dokunmadan V2 düzeltmeleri (yerel modeller, XSS'siz render, sunucu anahtarı, V2 APK bağlantısı)
+
 - [x] Ortak çekirdek: detection/tracker/scheduler/memory/intent/face/consent/pairing/cloudgate/crypto/config/errors (§119) — `packages/core/test`
 - [x] OM-001..030 düzeltmelerini pinleyen regresyon testleri (71 test) — `npm test`
 - [x] Yerel API /v1: loopback+token, şifreli SQLite, köprü biletleri, kapılı bulut ucu — `services/api/test`

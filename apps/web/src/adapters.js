@@ -12,10 +12,13 @@ import {
 // Kamera / görüntü kaynakları (§201: tek aktif kaynak, geçişte tam temizlik)
 // ---------------------------------------------------------------------------
 export class LocalCameraSource {
-  constructor(videoEl) { this.videoEl = videoEl; this.label = 'Yerel kamera'; this.stream = null; }
+  constructor(videoEl, deviceId = '') { this.videoEl = videoEl; this.label = 'Yerel kamera'; this.stream = null; this.deviceId = deviceId; }
   async start() {
+    const video = this.deviceId
+      ? { deviceId: { exact: this.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+      : { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } };
     this.stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+      video,
       audio: false,
     });
     this.videoEl.srcObject = this.stream;
