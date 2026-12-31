@@ -62,6 +62,11 @@ test('web: üst katman — enhance çekirdeğe bağlı, APK V2\'ye işaret eder'
   assert.match(enhance, /btnSendQuestion/, 'asistan düğmesi yakalanmalı');
   assert.match(enhance, /OculusMini2\/releases/, 'APK bağlantısı V2 deposuna işaret etmeli');
   assert.match(enhance, /Yerel Katmanı/, 'durum kartı başlığı olmalı');
+  assert.match(enhance, /YoloDetector/, 'yerel YOLO algılama bağlı olmalı');
+  assert.match(enhance, /om2Overlay/, 'yerel kutu canvası olmalı');
+  assert.match(enhance, /btnManualScan/, 'yerel Tara yakalaması olmalı');
+  assert.match(enhance, /2\.0\.0-enhance\.2/, 'katman sürümü v2 olmalı');
+  assert.match(enhance, /DEFAULT_CONFIG\.confidenceThreshold/, 'eşik tek kaynaktan (config 0,25) gelmeli');
 });
 
 test('web: V1 ekran düzeni — 5 ekran + alt gezinme (Kamera/Asistan/Nesneler/Kişiler/Gizlilik)', () => {

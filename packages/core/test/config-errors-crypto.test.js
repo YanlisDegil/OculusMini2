@@ -16,6 +16,7 @@ test('§127: aralık dışı config reddedilir, bilinmeyen anahtar hata verir', 
   assert.equal(validateConfig({ scanIntervalMs: 500 }).ok, true);
   assert.equal(DEFAULT_CONFIG.cloudAiEnabled, false, 'bulut varsayılan kapalı');
   assert.equal(DEFAULT_CONFIG.faceRecognitionEnabled, false, 'yüz tanıma varsayılan kapalı');
+  assert.equal(DEFAULT_CONFIG.confidenceThreshold, 0.25, 'güven eşiği 0,45→0,25 (daha çok nesne; streak onayıyla dengelenir)');
 });
 
 test('§126: hata gövdesi sözleşme alanlarını taşır, stack sızdırmaz', () => {

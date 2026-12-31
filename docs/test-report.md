@@ -1,5 +1,13 @@
 # Test Raporu
 
+## 2026-12-31 (güncelleme 3) — Katman v2: yerel YOLO algılama, eşik 0,25, etiket genişletme
+
+- Çekirdek `confidenceThreshold` varsayılanı **0,45 → 0,25**; adapter ve YOLO postprocess varsayılanları aynı değere çekildi (testle sabitli).
+- `v2-enhance.js` v2: vendor YOLO11n (ORT) ile kutulu yerel algılama, `#om2Overlay` canvas'ı, Tracker streak ≥2 onayıyla V1 deposuna kayıt, "Şimdi Tara" yerel yolu, ölçülen hız kartı. Vendor yoksa dürüst hata durumu; V1 akışı bozulmaz.
+- MobileNet (alpha 1.0) kutusuz üst etiketi: 1000 ImageNet sınıfından Türkçe kısa sözlük + köpek ırkları indirgemesi; eşleşmeyen sınıf bildirilmez (OM-010).
+- `LABEL_ALIASES_TR` eklendi (telefon→cep telefonu, koltuk→kanepe, fincan→bardak...); COCO dışı nesnelere sınıf uydurulmaz.
+- `sw.js` kabuk v6 (`./v2-enhance.js` listede). Tarayıcı içi canlı algılama fiziksel cihazda doğrulanmalıdır.
+
 ## 2026-12-31 (güncelleme 2) — Üst katman v1: yerel beyin + hata düzeltmeleri
 
 - `apps/web/v2-enhance.js` eklendi (sürüm `2.0.0-enhance.1`); `index.html`'e tek satırlık modül etiketi dışında kabuk dosyaları baytı baytına aynı kaldı (yeni index hash'i testte sabitli).

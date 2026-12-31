@@ -1,32 +1,43 @@
 /**
- * Oculus Mini 2 — Üst Katman (v2-enhance.1)
+ * Oculus Mini 2 — Üst Katman (v2-enhance.2)
  *
  * Birebir V1 kabuğu (`index.html`, `styles.css`, `app.js`, `icon.svg`)
  * değiştirilmeden üzerine eklenen katman. Kabuk dosyalarına dokunmaz;
  * yalnızca DOM üzerinden çalışır (bkz. docs/design.md).
  *
- * Yapabildikleri:
- *  1) Yerel beyin: Asistan'da hafıza/yardım/kişi sorularını internet
- *     olmadan, çekirdek `routeIntent` + V1 nesne deposu üzerinden yanıtlar.
- *     Yanıtlanamayan soru V1 akışına (bulut) aynen bırakılır.
- *  2) Sahte hassasiyet temizliği: V1'in ürettiği "%92 güven" ve kutudan
- *     türetilen metre mesafesi metinlerini ekrandan kaldırır (OM-011/022).
- *  3) Dinamik düğüm sanitizasyonu: sonradan eklenen öğelerde olay
- *     yöneticisi niteliklerini ve `javascript:` adreslerini söker (OM-005
- *     hafifletmesi; kabuk içi `innerHTML` kullanımları ayrıca izlenir).
- *  4) APK↓ bağlantısını V2 deposuna yönlendirir.
- *  5) Gizlilik ekranına yerel model mevcudiyeti kartı ekler (dürüst durum).
+ * v1: yerel beyin (hafıza soruları), sahte hassasiyet temizliği,
+ *     dinamik düğüm sanitizasyonu, APK bağlantısı, durum kartı.
+ * v2: yerel YOLO11n algılama (vendor/ + ORT, eşik DEFAULT_CONFIG'ten),
+ *     tracker + streak onayı, onaylanan nesnelerin V1 deposuna kaydı,
+ *     MobileNet kutusuz sahne etiketi (1000 sınıf, yalnızca metin).
  */
 
-import { ObjectMemory, routeIntent, scrubFakePrecision } from '../packages/core/src/index.js';
+import { ObjectMemory, routeIntent, scrubFakePrecision, DEFAULT_CONFIG, Tracker, toTurkishLabel } from '../packages/core/src/index.js';
+import { YoloDetector } from './src/adapters.js';
 
-const LAYER_VERSION = '2.0.0-enhance.1';
+const LAYER_VERSION = '2.0.0-enhance.2';
 const V1_OBJECTS_KEY = 'anikolye_objects_v1'; // V1 app.js LS_KEYS.OBJECTS
 const V2_RELEASES_URL = 'https://github.com/YanlisDegil/OculusMini2/releases';
+const CONF_THRESHOLD = DEFAULT_CONFIG.confidenceThreshold; // 0,25
+const CONF_TR = CONF_THRESHOLD.toFixed(2).replace('.', ',');
+const SCAN_MS = DEFAULT_CONFIG.scanIntervalMs;
+const RECORD_COOLDOWN_MS = 15000;
 
 // ---------------------------------------------------------------------------
 // 1) Yerel beyin — V1 nesne deposundan ObjectMemory kurar
 // ---------------------------------------------------------------------------
+
+function parseV1LastSeen(item) {
+  const direct = Number(item.lastSeenAt ?? item.lastSeen ?? item.ts ?? item.time);
+  if (Number.isFinite(direct) && direct > 0) return direct;
+  // V1'in kalıcı kaydı `captured_at` ("YYYY-MM-DD HH:MM:SS") kullanır
+  const cap = item.captured_at || item.capturedAt;
+  if (typeof cap === 'string') {
+    const parsed = Date.parse(cap.replace(' ', 'T'));
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
+}
 
 function buildMemoryFromV1() {
   const memory = new ObjectMemory();
@@ -41,7 +52,7 @@ function buildMemoryFromV1() {
   raw.forEach((item, idx) => {
     if (!item || typeof item !== 'object') return;
     const labelTr = item.labelTr || item.label || item.name || item.trName;
-    const lastSeen = Number(item.lastSeenAt ?? item.lastSeen ?? item.ts ?? item.time);
+    const lastSeen = parseV1LastSeen(item);
     if (typeof labelTr !== 'string' || !labelTr.trim()) return;
     if (!Number.isFinite(lastSeen) || lastSeen <= 0) return;
     entries.push({
@@ -96,7 +107,7 @@ function tryLocalAnswer(question) {
   const routed = routeIntent(question, {
     memory: buildMemoryFromV1(),
     tracks: [],
-    capabilities: { detector: false, cloudAi: false },
+    capabilities: { detector: Boolean(localState.detector), cloudAi: false },
   });
   // Canlı sahne sorularını V1'in kendi algılayıcısı yanıtlasın; katman
   // kamerayı okumuyorken boş sahne anlatmak yanıltıcı olur.
@@ -213,7 +224,315 @@ function repointApkLink() {
 }
 
 // ---------------------------------------------------------------------------
-// 4) Gizlilik ekranına yerel durum kartı
+// 4) Yerel YOLO algılama (vendor) + MobileNet kutusuz etiketi
+// ---------------------------------------------------------------------------
+
+const localState = {
+  detector: null,
+  tracker: new Tracker({ maxMissed: DEFAULT_CONFIG.trackingMaxMissed }),
+  on: false,
+  timer: null,
+  busy: false,
+  canvas: null,
+  lastTracks: [],
+  tickTimes: [],
+  recordedAt: new Map(),
+  mobilenetPromise: null,
+  lastClsAt: 0,
+  errorShown: false,
+  statusEl: null,
+  toggleBtn: null,
+};
+
+function setLocalStatus(text) {
+  if (localState.statusEl) localState.statusEl.textContent = text;
+}
+
+function fpsText() {
+  return (localState.tickTimes.length / 5).toFixed(1).replace('.', ',');
+}
+
+function formatCapturedAt(date) {
+  // V1 kaydıyla aynı biçim: "YYYY-MM-DD HH:MM:SS"
+  return `${date.toISOString().slice(0, 10)} ${date.toTimeString().slice(0, 8)}`;
+}
+
+/** Onaylanan (streak ≥ 2) track'leri V1 nesne deposuna yazar — Nesneler ekranı + yerel beyin görür. */
+function recordConfirmed(tracks) {
+  const now = Date.now();
+  const fresh = tracks.filter((t) => t.streak >= 2 && t.misses === 0);
+  if (fresh.length === 0) return;
+  let objs = [];
+  try {
+    objs = JSON.parse(localStorage.getItem(V1_OBJECTS_KEY) || '[]');
+    if (!Array.isArray(objs)) objs = [];
+  } catch {
+    objs = [];
+  }
+  let changed = false;
+  for (const track of fresh) {
+    const labelTr = toTurkishLabel(track.label);
+    if ((now - (localState.recordedAt.get(labelTr) || 0)) < RECORD_COOLDOWN_MS) continue;
+    localState.recordedAt.set(labelTr, now);
+    objs.unshift({
+      id: Date.now() + Math.floor(Math.random() * 1000),
+      label: labelTr,
+      confidence: Math.round(track.score * 100) / 100,
+      captured_at: formatCapturedAt(new Date(now)),
+      image_thumb: null,
+    });
+    changed = true;
+  }
+  if (changed) {
+    try {
+      localStorage.setItem(V1_OBJECTS_KEY, JSON.stringify(objs.slice(0, 120)));
+    } catch {
+      /* kota doluysa sessiz geç */
+    }
+  }
+}
+
+function ensureOverlay() {
+  const video = document.getElementById('camVideo');
+  if (!video || !video.parentElement) return null;
+  if (localState.canvas && localState.canvas.isConnected) return localState.canvas;
+  const canvas = document.createElement('canvas');
+  canvas.id = 'om2Overlay';
+  canvas.setAttribute('aria-hidden', 'true');
+  canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5;';
+  video.parentElement.appendChild(canvas);
+  localState.canvas = canvas;
+  return canvas;
+}
+
+/** Normalize bbox'u video kutusuna eşler (object-fit dikkate alınır). */
+function mapBox(bbox, video, cw, ch) {
+  const fit = getComputedStyle(video).objectFit || 'fill';
+  const vw = video.videoWidth || cw;
+  const vh = video.videoHeight || ch;
+  let rw = cw;
+  let rh = ch;
+  let ox = 0;
+  let oy = 0;
+  if (fit === 'cover' || fit === 'contain') {
+    const s = fit === 'cover' ? Math.max(cw / vw, ch / vh) : Math.min(cw / vw, ch / vh);
+    rw = vw * s;
+    rh = vh * s;
+    ox = (cw - rw) / 2;
+    oy = (ch - rh) / 2;
+  }
+  return { x: ox + bbox.x * rw, y: oy + bbox.y * rh, w: bbox.w * rw, h: bbox.h * rh };
+}
+
+function drawTracks(tracks) {
+  const video = document.getElementById('camVideo');
+  const canvas = ensureOverlay();
+  if (!video || !canvas) return;
+  const cw = video.clientWidth;
+  const ch = video.clientHeight;
+  if (!cw || !ch) return;
+  if (canvas.width !== cw || canvas.height !== ch) {
+    canvas.width = cw;
+    canvas.height = ch;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.clearRect(0, 0, cw, ch);
+  ctx.lineWidth = 2;
+  ctx.font = '600 14px system-ui, sans-serif';
+  for (const track of tracks) {
+    if (!track.bbox) continue;
+    const b = mapBox(track.bbox, video, cw, ch);
+    ctx.strokeStyle = '#38bdf8';
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+    const label = toTurkishLabel(track.label);
+    const tw = ctx.measureText(label).width;
+    ctx.fillStyle = '#0b1220';
+    ctx.fillRect(b.x, Math.max(0, b.y - 20), tw + 10, 20);
+    ctx.fillStyle = '#7dd3fc';
+    ctx.fillText(label, b.x + 5, Math.max(14, b.y - 5));
+  }
+}
+
+// ImageNet (1000 sınıf) → Türkçe kısa karşılık. Köpek ırkları "köpek"e
+// indirgenir; eşlenmeyen sınıf kutusuz etikete hiç dönüşmez (uydurma yok).
+const IMAGENET_TR = {
+  'tabby': 'kedi', 'tiger cat': 'kedi', 'persian cat': 'kedi', 'siamese cat': 'kedi',
+  'egyptian cat': 'kedi', 'lynx': 'kedi', 'cougar': 'kedi', 'snow leopard': 'leopar',
+  'leopard': 'leopar', 'jaguar': 'jaguar', 'cheetah': 'çita', 'lion': 'aslan', 'tiger': 'kaplan',
+  'golden retriever': 'köpek', 'labrador retriever': 'köpek', 'german shepherd': 'köpek',
+  'poodle': 'köpek', 'beagle': 'köpek', 'boxer': 'köpek', 'kuvasz': 'köpek',
+  'chihuahua': 'köpek', 'dachshund': 'köpek', 'doberman': 'köpek', 'great dane': 'köpek',
+  'maltese dog': 'köpek', 'pug': 'köpek', 'rottweiler': 'köpek', 'saint bernard': 'köpek',
+  'samoyed': 'köpek', 'siberian husky': 'köpek', 'vizsla': 'köpek', 'weimaraner': 'köpek',
+  'border collie': 'köpek', 'cocker spaniel': 'köpek', 'dalmatian': 'köpek',
+  'english setter': 'köpek', 'irish setter': 'köpek', 'malamute': 'köpek',
+  'papillon': 'köpek', 'pekinese': 'köpek', 'pomeranian': 'köpek', 'shih-tzu': 'köpek',
+  'coffee mug': 'bardak', 'cup': 'bardak', 'teapot': 'demlik', 'water bottle': 'şişe',
+  'wine bottle': 'şişe', 'beer bottle': 'şişe', 'notebook': 'defter', 'book jacket': 'kitap',
+  'laptop': 'dizüstü bilgisayar', 'cellular telephone': 'cep telefonu', 'cell phone': 'cep telefonu',
+  'remote control': 'kumanda', 'computer mouse': 'fare', 'computer keyboard': 'klavye',
+  'monitor': 'ekran', 'television': 'televizyon', 'loudspeaker': 'hoparlör',
+  'sunglasses': 'güneş gözlüğü', 'teddy': 'oyuncak ayı', 'balloon': 'balon', 'kite': 'uçurtma',
+  'desk': 'masa', 'table lamp': 'lamba', 'candle': 'mum', 'quilt': 'battaniye', 'pillow': 'yastık',
+  'stethoscope': 'stetoskop', 'syringe': 'şırınga', 'crutch': 'koltuk değneği',
+  'wheelchair': 'tekerlekli sandalye', 'banana': 'muz', 'pineapple': 'ananas',
+  'strawberry': 'çilek', 'lemon': 'limon', 'orange': 'portakal', 'apple': 'elma',
+  'coffee': 'kafein içeceği', 'cheeseburger': 'hamburger', 'hotdog': 'sosisli sandviç',
+  'backpack': 'sırt çantası', 'purse': 'el çantası', 'suitcase': 'bavul', 'umbrella': 'şemsiye',
+};
+
+function imagenetTr(className) {
+  const key = String(className || '').split(',')[0].trim().toLocaleLowerCase('en-US');
+  return IMAGENET_TR[key] || null;
+}
+
+async function mobilenetTopLabel() {
+  const video = document.getElementById('camVideo');
+  if (!video || video.readyState < 2 || typeof window.mobilenet === 'undefined') return null;
+  try {
+    if (!localState.mobilenetPromise) {
+      localState.mobilenetPromise = window.mobilenet.load({ version: 2, alpha: 1.0 });
+    }
+    const model = await localState.mobilenetPromise;
+    const preds = await model.classify(video, 3);
+    for (const p of preds) {
+      if (p.probability < 0.20) continue;
+      const tr = imagenetTr(p.className);
+      if (tr) return tr;
+    }
+  } catch {
+    localState.mobilenetPromise = null;
+  }
+  return null;
+}
+
+async function tickOnce() {
+  const video = document.getElementById('camVideo');
+  if (!localState.on || !localState.detector || !video || video.readyState < 2) return localState.lastTracks;
+  if (localState.busy) return localState.lastTracks;
+  localState.busy = true;
+  try {
+    const dets = await localState.detector.detect(video, CONF_THRESHOLD);
+    const { tracks } = localState.tracker.update(dets);
+    localState.lastTracks = tracks;
+    drawTracks(tracks);
+    recordConfirmed(tracks);
+    const now = Date.now();
+    localState.tickTimes.push(now);
+    localState.tickTimes = localState.tickTimes.filter((t) => now - t < 5000);
+    if (tracks.length === 0 && now - localState.lastClsAt > 5000) {
+      localState.lastClsAt = now;
+      const lbl = await mobilenetTopLabel();
+      if (lbl) {
+        setLocalStatus(`Yerel YOLO: kutulu nesne yok · sınıflandırıcı etiketi: ${lbl} (kutusuz) · ölçülen hız ~${fpsText()} kare/sn`);
+      }
+    }
+    return tracks;
+  } catch {
+    if (!localState.errorShown) {
+      localState.errorShown = true;
+      setLocalStatus('Yerel YOLO çalışırken hata oluştu — V1 algılama aktif kalır.');
+    }
+    return localState.lastTracks;
+  } finally {
+    localState.busy = false;
+  }
+}
+
+async function ensureDetector() {
+  if (localState.detector) return true;
+  setLocalStatus('Yerel YOLO yükleniyor…');
+  try {
+    const det = new YoloDetector();
+    await det.init();
+    localState.detector = det;
+    return true;
+  } catch {
+    setLocalStatus('Yerel YOLO bulunamadı (vendor eksik) — V1 algılama aktif. Canlı sürümde model hazır gelir.');
+    return false;
+  }
+}
+
+function updateToggleUi() {
+  if (localState.toggleBtn) {
+    localState.toggleBtn.textContent = localState.on ? 'Yerel YOLO Algılama: Açık' : 'Yerel YOLO Algılama: Kapalı';
+    localState.toggleBtn.setAttribute('aria-pressed', String(localState.on));
+  }
+}
+
+async function setLocalEnabled(on) {
+  localState.on = on;
+  try {
+    localStorage.setItem('om2_local_yolo', on ? '1' : '0');
+  } catch {
+    /* tercih kaydedilemezse sorun değil */
+  }
+  updateToggleUi();
+  const v1Canvas = document.getElementById('camOverlay');
+  if (on) {
+    const ok = await ensureDetector();
+    if (!ok) {
+      localState.on = false;
+      updateToggleUi();
+      return;
+    }
+    if (v1Canvas) v1Canvas.style.visibility = 'hidden';
+    ensureOverlay();
+    if (!localState.timer) {
+      localState.timer = setInterval(() => { tickOnce().catch(() => {}); }, SCAN_MS);
+    }
+    setLocalStatus(`Yerel YOLO açık · güven eşiği ${CONF_TR} · tarama aralığı ${SCAN_MS} ms (hız ölçülüyor)`);
+  } else {
+    if (localState.timer) {
+      clearInterval(localState.timer);
+      localState.timer = null;
+    }
+    if (v1Canvas) v1Canvas.style.visibility = '';
+    if (localState.canvas) {
+      try {
+        const ctx = localState.canvas.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, localState.canvas.width, localState.canvas.height);
+      } catch {
+        /* boş canvas sorun değil */
+      }
+    }
+    setLocalStatus(`Yerel YOLO kapalı · güven eşiği ${CONF_TR} (V1 algılama aktif)`);
+  }
+}
+
+async function manualLocalScan() {
+  const tracks = await tickOnce();
+  const labels = [...new Set(tracks.map((t) => toTurkishLabel(t.label)))];
+  let clsLabel = null;
+  if (labels.length === 0) clsLabel = await mobilenetTopLabel();
+  let text;
+  if (labels.length > 0) {
+    text = `Yerel YOLO ile görülenler: ${labels.join(', ')}.`;
+  } else if (clsLabel) {
+    text = `Yerel algılayıcı kutu bulamadı; sınıflandırıcı etiketi: ${clsLabel} (konumsuz).`;
+  } else {
+    text = 'Yerel algılamada nesne bulunamadı. Kamera açıksa nesneleri kadraja getirip tekrar deneyin.';
+  }
+  const addBubble = window.addChatBubble;
+  if (typeof addBubble === 'function') {
+    addBubble('assistant', text, `yerel · YOLO11n · eşik ${CONF_TR}`);
+  }
+  if (voicePrefEnabled()) speakTr(text);
+}
+
+// "Şimdi Tara" yerel algılama açıkken katmana gider; kapalıyken V1 davranır.
+document.addEventListener('click', (event) => {
+  if (!(event.target instanceof Element)) return;
+  if (!event.target.closest('#btnManualScan')) return;
+  if (!localState.on) return;
+  event.preventDefault();
+  event.stopPropagation();
+  manualLocalScan().catch(() => {});
+}, true);
+
+// ---------------------------------------------------------------------------
+// 5) Gizlilik ekranına durum kartı
 // ---------------------------------------------------------------------------
 
 async function probeVendorFile(path) {
@@ -245,7 +564,8 @@ async function injectStatusCard() {
 
   const list = document.createElement('ul');
   const items = [
-    'Bu katman V1 kabuğunu değiştirmez; yalnızca hafıza ve yardım sorularını internet olmadan yanıtlar.',
+    'Bu katman V1 kabuğunu değiştirmez; hafıza sorularını internet olmadan yanıtlar.',
+    `Yerel YOLO algılama güven eşiği ${CONF_TR} — daha fazla nesne için düşürüldü; yanlış pozitifler üst üste kare onayıyla elenir.`,
     'Yerel modeller (vendor): kontrol ediliyor…',
     `Katman sürümü: ${LAYER_VERSION}`,
   ];
@@ -256,15 +576,34 @@ async function injectStatusCard() {
     return li;
   });
   card.appendChild(list);
+
+  const toggleBtn = document.createElement('button');
+  toggleBtn.type = 'button';
+  toggleBtn.className = 'big-action primary full-w';
+  toggleBtn.id = 'om2YoloToggle';
+  toggleBtn.setAttribute('aria-pressed', 'false');
+  toggleBtn.addEventListener('click', () => {
+    setLocalEnabled(!localState.on).catch(() => {});
+  });
+  card.appendChild(toggleBtn);
+  localState.toggleBtn = toggleBtn;
+
+  const status = document.createElement('p');
+  status.id = 'om2LocalStatus';
+  status.className = 'muted';
+  status.textContent = `Yerel YOLO kapalı · güven eşiği ${CONF_TR} (V1 algılama aktif)`;
+  card.appendChild(status);
+  localState.statusEl = status;
+
   screen.appendChild(card);
+  updateToggleUi();
 
   const [yolo, faceApi] = await Promise.all([
     probeVendorFile('./vendor/yolo11n.onnx'),
     probeVendorFile('./vendor/face-api.esm.js'),
   ]);
-  itemEls[1].textContent =
-    `Yerel modeller (vendor): YOLO ${yolo ? 'hazır' : 'yok'} · yüz motoru ${faceApi ? 'hazır' : 'yok'}. `
-    + 'Bilgisayarınızda/cihazınızda bu dosyalar yoksa katman çevrimdışı beyin ile çalışır; algılama V1 akışındadır.';
+  itemEls[2].textContent =
+    `Yerel modeller (vendor): YOLO ${yolo ? 'hazır' : 'yok'} · yüz motoru ${faceApi ? 'hazır' : 'yok'}.`;
 }
 
 // ---------------------------------------------------------------------------
@@ -273,4 +612,11 @@ async function injectStatusCard() {
 
 repointApkLink();
 injectStatusCard().catch(() => { /* kart gösterilemezse uygulama etkilenmesin */ });
-window.__OM2_ENHANCE__ = { version: LAYER_VERSION, buildMemoryFromV1 };
+try {
+  if (localStorage.getItem('om2_local_yolo') === '1') {
+    setTimeout(() => { setLocalEnabled(true).catch(() => {}); }, 800);
+  }
+} catch {
+  /* tercih okunamazsa katman kapalı başlar */
+}
+window.__OM2_ENHANCE__ = { version: LAYER_VERSION, buildMemoryFromV1, localState };

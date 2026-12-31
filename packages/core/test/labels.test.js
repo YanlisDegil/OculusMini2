@@ -13,3 +13,15 @@ test('COCO sözlüğünde 80 sınıf eksiksiz', () => {
   assert.equal(Object.keys(COCO_LABELS_TR).length, 80);
   for (const tr of Object.values(COCO_LABELS_TR)) assert.ok(tr.length > 0);
 });
+
+test('günlük eşanlamlılar kanonik etikete bağlanır (telefon→cep telefonu vb.)', () => {
+  const labels = ['cep telefonu', 'kanepe', 'bardak', 'kitap', 'dizüstü bilgisayar'];
+  assert.equal(matchTurkishLabel('telefon', labels), 'cep telefonu');
+  assert.equal(matchTurkishLabel('telefonum', labels), 'cep telefonu');
+  assert.equal(matchTurkishLabel('koltuk', labels), 'kanepe');
+  assert.equal(matchTurkishLabel('fincan', labels), 'bardak');
+  assert.equal(matchTurkishLabel('su bardağı', labels), 'bardak');
+  assert.equal(matchTurkishLabel('defter', labels), 'kitap');
+  // COCO'da olmayan nesne eşanlamlısı da uydurulmaz
+  assert.equal(matchTurkishLabel('anahtar', labels), null);
+});

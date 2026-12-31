@@ -28,6 +28,25 @@ export const COCO_LABELS_TR = Object.freeze({
 
 export const COCO_LABELS_EN = Object.freeze(Object.keys(COCO_LABELS_TR));
 
+/**
+ * Günlük eşanlamlılar: kullanıcının söylediği sözcük, algılayıcının bildiği
+ * kanonik etikete bağlanır. Anahtarlar `normalizeLabelTr` çıktısı biçimindedir.
+ * COCO'da karşılığı olmayan nesneler (anahtar, gözlük, kalem...) buraya
+ * eklenemez; uydurma sınıf üretilmez.
+ */
+export const LABEL_ALIASES_TR = Object.freeze({
+  telefon: 'cep telefonu',
+  'mobil telefon': 'cep telefonu',
+  koltuk: 'kanepe',
+  berjer: 'kanepe',
+  'su bardagi': 'bardak',
+  fincan: 'bardak',
+  kupa: 'bardak',
+  defter: 'kitap',
+  dizustu: 'dizüstü bilgisayar',
+  'pelus oyuncak': 'oyuncak ayı',
+});
+
 /** Türkçe küçük harf + aksan katlama: "ANAHTAR" / "anahtar" / "Anahtar" aynı anahtara iner. */
 export function normalizeLabelTr(text) {
   if (typeof text !== 'string') return '';
@@ -54,6 +73,14 @@ export function matchTurkishLabel(query, knownTrLabels = []) {
   if (!q) return null;
   for (const label of knownTrLabels) {
     if (normalizeLabelTr(label) === q) return label;
+  }
+  // Eşanlamlı çözümlemesi: "telefon" → "cep telefonu" (yalnızca bilinen etikete)
+  const aliasKeys = [q, ...Object.keys(LABEL_ALIASES_TR).filter((k) => q.startsWith(k) && q.length - k.length <= 3)];
+  for (const key of aliasKeys) {
+    const target = LABEL_ALIASES_TR[key];
+    if (!target) continue;
+    const hit = knownTrLabels.find((l) => normalizeLabelTr(l) === normalizeLabelTr(target));
+    if (hit) return hit;
   }
   // Ek toleransı: "anahtarlar", "anahtarı" gibi. Ayrıca Türkçe yumuşamalar
   // (gözlük->gözlüğü, kitap->kitabı) nedeniyle ortak önek üzerinden eşler.

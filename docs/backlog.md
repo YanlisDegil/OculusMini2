@@ -6,7 +6,8 @@ Her iş; değişen dosyalar, test ve kalan risk ile kapanır. "UI bitti" yerine 
 
 - [x] Arayüz kabuğu V1 ana sitesinden **birebir** geçirildi (SHA-256 sabitli) — bkz. `docs/design.md`
 - [x] Üst katman v1: yerel beyin (hafıza soruları çevrimdışı), sahte hassasiyet temizliği, dinamik düğüm sanitizasyonu, V2 APK bağlantısı, vendor durum kartı — bkz. `docs/design.md`
-- [ ] Üst katman v2: yerel algılama bağlantısı (vendor YOLO/ORT), kabuk içi `innerHTML` tam düzeltmesi, sunucu anahtarı, CSS erişilebilirlik düzeltmeleri (44px→hedefler, focus halkası)
+- [x] Üst katman v2: yerel YOLO11n algılama (vendor, eşik 0,25), tracker+streak kayıt, MobileNet kutusuz etiketi, günlük eşanlamlı etiketler
+- [ ] Üst katman v3: kabuk içi `innerHTML` tam düzeltmesi, sunucu anahtarı, CSS erişilebilirlik düzeltmeleri (44px→hedefler, focus halkası), açık kelime hazinesi (open-vocab) değerlendirmesi
 
 - [x] Ortak çekirdek: detection/tracker/scheduler/memory/intent/face/consent/pairing/cloudgate/crypto/config/errors (§119) — `packages/core/test`
 - [x] OM-001..030 düzeltmelerini pinleyen regresyon testleri (71 test) — `npm test`
