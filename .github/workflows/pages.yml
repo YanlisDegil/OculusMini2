@@ -36,6 +36,8 @@ jobs:
           printf '<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=./apps/web/index.html"><title>Oculus Mini 2</title></head><body><p>Yönlendiriliyor: <a href="./apps/web/index.html">Oculus Mini 2</a></p></body></html>' > dist/index.html
           ls dist dist/apps/web/vendor | head -30
       - uses: actions/configure-pages@v5
+        with:
+          enablement: true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
