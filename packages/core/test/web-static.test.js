@@ -14,12 +14,14 @@ const read = (p) => readFileSync(join(WEB, p), 'utf8');
 // kopyalandı. V1 kodundaki bilinen sorunlar (innerHTML, CDN, tarayıcıda
 // anahtar alanı) bu yüzden aynen mevcuttur; ayrıntı ve üstüne eklenecek
 // V2 katmanı planı docs/design.md'dedir. Aşağıdaki OM-005/OM-003 kontrolleri
-// V2'nin kendi katman dosyası (src/adapters.js) için geçerlidir; birebirlik
-// SHA-256 sabitleriyle kilitlenmiştir.
+// V2'nin kendi katman dosyaları (src/adapters.js, v2-enhance.js) için
+// geçerlidir; kabuk birebirliği SHA-256 sabitleriyle kilitlidir.
+// Tek istisna: index.html'e görsel fark üretmeyen tek satırlık
+// `<script type="module" src="./v2-enhance.js">` etiketi eklendi.
 
-test('web: V1 birebir kopya — index/styles/app/icon SHA-256 ile sabitli', () => {
+test('web: V1 kabuğu — app/styles/icon birebir, index yalnızca katman etiketiyle sabitli', () => {
   const V1_SHA256 = {
-    'index.html': '8bdc828f25c4a91731d7f9037f9e178f233930d9e3fbb645f877e571c96d15ee',
+    'index.html': '99891710acda9a2f532dbd928c054c16e39aab13e646846342abeadf0d9b811f',
     'styles.css': '3c405a1b5e1e38e878c556d5ca8bdda1edf60412d7e0d204a90bf1d849a02d64',
     'app.js': '072067b834e88d897f10d9a14abeaaadb1fb68bc1f309d41cb7b4407fe141eaa',
     'icon.svg': '75f10c5d4ba5cc7564bfec175bc827abaf0c524756a4a682c660de77f9354079',
@@ -28,23 +30,38 @@ test('web: V1 birebir kopya — index/styles/app/icon SHA-256 ile sabitli', () =
     const actual = createHash('sha256').update(readFileSync(join(WEB, file))).digest('hex');
     assert.equal(actual, expected, `${file} V1 kopyasından sapmış — birebirlik bozuldu`);
   }
+  assert.match(read('index.html'), /<script type="module" src="\.\/v2-enhance\.js"><\/script>/, 'katman etiketi tek satır olmalı');
 });
 
-test('web: OM-005 (V2 katmanı) — src/adapters.js innerHTML kullanmaz, inline handler yok', () => {
-  assert.doesNotMatch(read('src/adapters.js'), /\.innerHTML\s*\+?=/, 'adapters içinde innerHTML ataması olmamalı');
-  assert.doesNotMatch(read('src/adapters.js'), /insertAdjacentHTML/, 'adapters içinde insertAdjacentHTML olmamalı');
+test('web: OM-005 (V2 katmanı) — katman dosyaları innerHTML kullanmaz, inline handler yok', () => {
+  for (const f of ['src/adapters.js', 'v2-enhance.js']) {
+    assert.doesNotMatch(read(f), /\.innerHTML\s*\+?=/, `${f} içinde innerHTML ataması olmamalı`);
+    assert.doesNotMatch(read(f), /insertAdjacentHTML/, `${f} içinde insertAdjacentHTML olmamalı`);
+  }
   const html = read('index.html');
   assert.doesNotMatch(html, /\son(click|load|error|change|submit)\s*=/i, 'inline olay yöneticisi olmamalı');
   assert.match(html, /lang="tr"/);
   assert.match(html, /aria-live="polite"/, 'ekran okuyucu canlı bölgesi olmalı');
 });
 
-test('web: OM-003 (V2 katmanı) — adapters localStorage\'a anahtar/token yazmaz', () => {
-  for (const line of read('src/adapters.js').split('\n')) {
-    if (line.includes('localStorage')) {
-      assert.doesNotMatch(line, /token|apiKey|api_key|secret|password/i, `hassas localStorage satırı: ${line.trim()}`);
+test('web: OM-003 (V2 katmanı) — katman localStorage\'a anahtar/token yazmaz', () => {
+  for (const f of ['src/adapters.js', 'v2-enhance.js']) {
+    for (const line of read(f).split('\n')) {
+      if (line.includes('localStorage')) {
+        assert.doesNotMatch(line, /token|apiKey|api_key|secret|password/i, `hassas localStorage satırı (${f}): ${line.trim()}`);
+      }
     }
   }
+});
+
+test('web: üst katman — enhance çekirdeğe bağlı, APK V2\'ye işaret eder', () => {
+  const enhance = read('v2-enhance.js');
+  assert.match(enhance, /from '\.\.\/packages\/core\/src\/index\.js'/, 'enhance çekirdeği içe aktarmalı');
+  assert.match(enhance, /routeIntent/, 'yerel beyin routeIntent kullanmalı');
+  assert.match(enhance, /scrubFakePrecision/, 'sahte hassasiyet temizliği bağlı olmalı');
+  assert.match(enhance, /btnSendQuestion/, 'asistan düğmesi yakalanmalı');
+  assert.match(enhance, /OculusMini2\/releases/, 'APK bağlantısı V2 deposuna işaret etmeli');
+  assert.match(enhance, /Yerel Katmanı/, 'durum kartı başlığı olmalı');
 });
 
 test('web: V1 ekran düzeni — 5 ekran + alt gezinme (Kamera/Asistan/Nesneler/Kişiler/Gizlilik)', () => {
@@ -95,7 +112,7 @@ test('web: OM-013/014 — service worker kabuk + vendor önbelleği tanımlı', 
 });
 
 test('web: tüm yerel modül dosyaları mevcut (PWA önbellek listesiyle uyumlu)', () => {
-  for (const f of ['app.js', 'src/adapters.js', 'styles.css', 'index.html', 'sw.js', 'manifest.json']) {
+  for (const f of ['app.js', 'v2-enhance.js', 'src/adapters.js', 'styles.css', 'index.html', 'sw.js', 'manifest.json']) {
     assert.ok(existsSync(join(WEB, f)), `${f} eksik`);
   }
 });

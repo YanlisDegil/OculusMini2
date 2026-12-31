@@ -1,5 +1,12 @@
 # Test Raporu
 
+## 2026-12-31 (güncelleme 2) — Üst katman v1: yerel beyin + hata düzeltmeleri
+
+- `apps/web/v2-enhance.js` eklendi (sürüm `2.0.0-enhance.1`); `index.html`'e tek satırlık modül etiketi dışında kabuk dosyaları baytı baytına aynı kaldı (yeni index hash'i testte sabitli).
+- Yerel beyin: `routeIntent` + `ObjectMemory`, V1'in `anikolye_objects_v1` deposunu okur; hafıza/yardım/kişi soruları internetsiz yanıtlanır, sahne/anlaşılmayan sorular V1'e bırakılır.
+- `scrubFakePrecision` çekirdeğe eklendi (OM-011/022) ve birim testlerle kilitlendi; dinamik düğüm sanitizasyonu ve APK→V2 yönlendirmesi katmanda.
+- Tarayıcı etkileşimi fiziksel cihazda ayrıca doğrulanmalıdır (sandbox'ta tarayıcı yok).
+
 ## 2026-12-31 (güncelleme) — V1 kabuğu birebir geçirildi
 
 - Kullanıcı isteğiyle `apps/web/{index.html,styles.css,app.js,icon.svg}` V1 `docs/` dosyalarıyla **baytı baytına aynı** kopyalandı; `cmp` ve SHA-256 ile doğrulandı (sabitler `docs/design.md`'de).
