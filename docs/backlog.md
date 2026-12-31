@@ -4,6 +4,8 @@ Her iş; değişen dosyalar, test ve kalan risk ile kapanır. "UI bitti" yerine 
 
 ## Tamamlandı (kod + test kanıtlı)
 
+- [x] Arayüz V1 ana sitesi düzenine geçirildi (5 ekran, alt gezinme, A+/yüksek kontrast, kaynak sekmeleri) ve rafine edildi — bkz. `docs/design.md`
+
 - [x] Ortak çekirdek: detection/tracker/scheduler/memory/intent/face/consent/pairing/cloudgate/crypto/config/errors (§119) — `packages/core/test`
 - [x] OM-001..030 düzeltmelerini pinleyen regresyon testleri (71 test) — `npm test`
 - [x] Yerel API /v1: loopback+token, şifreli SQLite, köprü biletleri, kapılı bulut ucu — `services/api/test`

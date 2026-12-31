@@ -1,4 +1,13 @@
-# Test Raporu (§155-166, §173)
+# Test Raporu
+
+## 2026-12-31 — Arayüz, V1 ana site düzenine geçirildi
+
+- `apps/web/{index.html,styles.css,app.js}` V1 ana sitesinin 5 ekranlı düzenine göre yeniden yazıldı ve rafine edildi (bkz. `docs/design.md`).
+- `npm test`: **71/71 geçti** (yeni düzen için güncellenen statik test dahil).
+- `check-secrets.mjs`: temiz.
+- Yerel önizleme sunucusunda sayfa + varlıklar 200 doğrulandı; fiziksel kamerada canlı tarama bu sandbox ortamında doğrulanamadığı için **kullanıcı cihazında bakılması gerekir**.
+
+## Daha önceki doğrulama (merge edilmiş sürüm) (§155-166, §173)
 
 **Koşu tarihi:** 31 Aralık 2026 · **Ortam:** sandbox (Node v22.22.3, Linux) · **Komut:** `npm test`
 

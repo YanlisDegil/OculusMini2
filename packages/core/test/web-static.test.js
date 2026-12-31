@@ -35,12 +35,17 @@ test('web: OM-003 — localStorage\'a anahtar/token yazılmaz', () => {
   }
 });
 
-test('web: §046 bilgi mimarisi 9 bölüm', () => {
+test('web: V1 ekran düzeni — 5 ekran + alt gezinme (Kamera/Asistan/Nesneler/Kişiler/Gizlilik)', () => {
   const html = read('index.html');
-  for (const id of ['panel-home', 'panel-camera', 'panel-assistant', 'panel-memory',
-    'panel-people', 'panel-devices', 'panel-privacy', 'panel-settings', 'panel-diag']) {
+  for (const id of ['screen-home', 'screen-assistant', 'screen-objects', 'screen-people', 'screen-privacy']) {
     assert.match(html, new RegExp(`id="${id}"`), `${id} eksik`);
   }
+  for (const target of ['home', 'assistant', 'objects', 'people', 'privacy']) {
+    assert.match(html, new RegExp(`data-target="${target}"`), `nav hedefi ${target} eksik`);
+  }
+  assert.match(html, /class="src-tab active" data-src="local"/, 'V1 kaynak sekmeleri olmalı');
+  assert.match(html, /id="btnLargeText"/, 'V1 A+ düğmesi olmalı');
+  assert.match(html, /id="btnHighContrast"/, 'V1 yüksek kontrast düğmesi olmalı');
 });
 
 test('web: §059-061 erişilebilirlik — büyük dokunma hedefi, odak, azaltılmış hareket', () => {
