@@ -65,8 +65,13 @@ test('web: üst katman — enhance çekirdeğe bağlı, APK V2\'ye işaret eder'
   assert.match(enhance, /YoloDetector/, 'yerel YOLO algılama bağlı olmalı');
   assert.match(enhance, /om2Overlay/, 'yerel kutu canvası olmalı');
   assert.match(enhance, /btnManualScan/, 'yerel Tara yakalaması olmalı');
-  assert.match(enhance, /2\.0\.0-enhance\.2/, 'katman sürümü v2 olmalı');
+  assert.match(enhance, /2\.0\.0-enhance\.3/, 'katman sürümü v3 olmalı');
   assert.match(enhance, /DEFAULT_CONFIG\.confidenceThreshold/, 'eşik tek kaynaktan (config 0,25) gelmeli');
+  assert.match(enhance, /om2_gemini_key/, 'anahtar oturum belleğinde tutulmalı');
+  assert.match(enhance, /anikolye_settings_v1/, 'V1 ayar anahtarı bilinmeli');
+  assert.match(enhance, /focus-visible/, 'odak halkası CSSi olmalı');
+  assert.match(enhance, /prefers-reduced-motion/, 'azaltılmış hareket desteği olmalı');
+  assert.match(enhance, /delete\(Object\|Person\)/, 'Sil düğmesi istisnası olmalı');
 });
 
 test('web: V1 ekran düzeni — 5 ekran + alt gezinme (Kamera/Asistan/Nesneler/Kişiler/Gizlilik)', () => {

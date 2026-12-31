@@ -16,7 +16,7 @@ sabitleriyle test altında kilitlidir (`packages/core/test/web-static.test.js`).
 | `app.js` | `072067b834e88d897f10d9a14abeaaadb1fb68bc1f309d41cb7b4407fe141eaa` |
 | `icon.svg` | `75f10c5d4ba5cc7564bfec175bc827abaf0c524756a4a682c660de77f9354079` |
 
-## Üst katman — `apps/web/v2-enhance.js` (sürüm 2.0.0-enhance.2)
+## Üst katman — `apps/web/v2-enhance.js` (sürüm 2.0.0-enhance.3)
 
 Kabuğa dokunmadan, DOM üzerinden çalışan katman:
 
@@ -29,25 +29,33 @@ Kabuğa dokunmadan, DOM üzerinden çalışan katman:
    Pil yüzdesi gibi gerçek ölçümlere dokunmaz.
 3. **Dinamik düğüm sanitizasyonu:** Sonradan eklenen öğelerden olay
    yöneticisi niteliklerini ve `javascript:` adreslerini söker (OM-005
-   hafifletmesi). Kabuk içi `innerHTML` kullanımları izlenmeye devam eder.
+   hafifletmesi). V1'in kendi Sil düğmelerinin (`deleteObject(...)`)
+   kalıbına istisna tanınır; SVG içi `<script>` de sökülür.
 4. **APK↓ bağlantısı** V2 deposunun releases sayfasına yönlendirilir.
-5. **Durum kartı:** Gizlilik ekranına yerel model (vendor) mevcudiyetini
-   dürüstçe gösteren kart ekler.
-6. **Yerel YOLO algılama (v2):** Vendor'daki YOLO11n + ORT ile kutulu
-   algılama; güven eşiği çekirdek config'den gelir (**0,25** — 0,45'ten
-   düşürüldü). Kutular katmana ait `#om2Overlay` canvas'ına çizilir; V1
-   canvas'ı yerel modda gizlenir. Tracker streak'i ≥2 olan nesneler V1
-   deposuna kaydedilir (Nesneler ekranı + yerel beyin görür). "Şimdi Tara"
-   yerel modda katmana gider. Ölçülen hız kartta gösterilir.
-7. **MobileNet kutusuz etiketi (v2):** YOLO kutu bulamazsa alpha 1.0
+5. **Durum kartı:** Gizlilik ekranına yerel model mevcudiyetini ve anahtar
+   durumunu dürüstçe gösteren kart ekler.
+6. **Yerel YOLO algılama:** Vendor'daki YOLO11n + ORT ile kutulu algılama;
+   güven eşiği çekirdek config'den gelir (**0,25**). Kutular katmana ait
+   `#om2Overlay` canvas'ına çizilir; V1 canvas'ı yerel modda gizlenir.
+   Tracker streak'i ≥2 olan nesneler V1 deposuna kaydedilir. "Şimdi Tara"
+   yerel modda katmana gider; ölçülen hız kartta gösterilir.
+7. **MobileNet kutusuz etiketi:** YOLO kutu bulamazsa alpha 1.0
    MobileNet (1000 ImageNet sınıfı) üst etiketi Türkçe kısa karşılığıyla
-   **kutussuz** bildirir (sınıflandırıcıya sahte kutu üretilmez, OM-010).
+   **kutusuz** bildirir (sınıflandırıcıya sahte kutu üretilmez, OM-010).
+8. **Anahtar koruması (v3):** V1'in kalıcı ayar deposundaki Gemini anahtarı
+   oturum belleğine alınır; yazmalar ayıklanır, okumalar geçici enjekte
+   edilir. Anahtar diskte kalıcı olmaz, sayfa kapanınca silinir (OM-003).
+9. **Yerel sahne anlatımı (v3):** Yerel YOLO açıkken "Önümde ne var?" sorusu
+   katmanın kendi track'lerinden çevrimdışı yanıtlanır.
+10. **Erişilebilirlik CSS'i (v3):** Odak halkası (`:focus-visible`), 48px
+    dokunma hedefleri ve `prefers-reduced-motion` desteği katman tarafından
+    eklenir; kabuk `styles.css`'i değişmez.
 
 ## Birebir olmayan, V2'de korunan dosyalar
 
 - `manifest.json` — V2'nin PNG ikon setine sahip sürümü korundu (V1'deki tek
   `icon.svg`'li sürüm yerine). Görsel fark üretmez; kurulum ikonu için gerekli.
-- `sw.js` — V2 servis işçisi (kabuk sürüm v6; `./v2-enhance.js` kabukta).
+- `sw.js` — V2 servis işçisi (kabuk sürüm v7; `./v2-enhance.js` kabukta).
 - `src/adapters.js`, `packages/core/`, `services/api/` — V2 çekirdeği; üst
   katman bunları kullanır.
 
@@ -56,11 +64,11 @@ Kabuğa dokunmadan, DOM üzerinden çalışan katman:
 | Sorun | Durum |
 |---|---|
 | Modeller CDN'den yükleniyor (çevrimdışı kilit yok) | Yerel YOLO (vendor) eklendi; V1'in CDN akışı kabukta duruyor, yerel mod karttan açılır |
-| `innerHTML` ile liste üretimi (OM-005) | Dinamik düğüm sanitizasyonu eklendi; kabuk içi kullanımlar duruyor |
-| Gemini anahtar alanı tarayıcıda (OM-003) | Hafıza soruları artık yerel beyinde; alan hâlâ V1 kabuğunda |
+| `innerHTML` ile liste üretimi (OM-005) | Dinamik düğüm sanitizasyonu + Sil istisnası eklendi; kabuk içi kullanımların tam düzeltmesi kabuk değişikliği gerektirir (hash politikası) |
+| Gemini anahtar alanı tarayıcıda (OM-003) | **Hafifletildi:** anahtar kalıcı depodan oturum belleğine alındı; tam çözüm sunucuda tutmak (statik Pages'ta sunucu yok) |
 | APK↓ düğmesi V1 release'ine işaret ediyordu | **Düzeltildi:** V2 releases sayfasına yönlendirildi |
 | "% güven" ve bbox'tan mesafe gösterimleri (OM-011/022) | **Düzeltildi:** katman metinleri temizler |
-| 44px dokunma hedefleri, `:focus-visible` ve azaltılmış hareket yok | Üst katman CSS düzeltmesi sıradaki adım |
+| 44px dokunma hedefleri, `:focus-visible` ve azaltılmış hareket yok | **Düzeltildi (katman CSS'i):** 48px hedefler, odak halkası, azaltılmış hareket |
 
 ## Not
 

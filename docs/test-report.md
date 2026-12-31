@@ -1,5 +1,13 @@
 # Test Raporu
 
+## 2026-12-31 (güncelleme 4) — Katman v3: anahtar koruması, yerel sahne, a11y CSS
+
+- Gemini anahtarı kalıcı ayarlardan (`anikolye_settings_v1`) oturum belleğine taşınıyor; yazmalar ayıklanıyor, okumalar geçici enjekte ediliyor — V1 akışı oturum boyu çalışır, anahtar diskte kalmaz (OM-003 hafifletmesi; tam çözüm sunucu).
+- Sanitizasyona V1'in Sil düğmeleri için dar istisna (`deleteObject/Person`) eklendi; SVG `<script>` ve `xlink:href` de temizleniyor.
+- Yerel YOLO açıkken sahne soruları (`scene.describe`) katmanın track'lerinden çevrimdışı yanıtlanıyor.
+- Erişilebilirlik: `:focus-visible` halkası, 48px dokunma hedefleri, `prefers-reduced-motion` — katman `<style>` ile, kabuk değişmeden.
+- Açık kelime hazinesi değerlendirildi (`docs/open-vocab-evaluation.md`): pinli ağırlık + CI doğrulaması olmadan uygulanmayacak.
+
 ## 2026-12-31 (güncelleme 3) — Katman v2: yerel YOLO algılama, eşik 0,25, etiket genişletme
 
 - Çekirdek `confidenceThreshold` varsayılanı **0,45 → 0,25**; adapter ve YOLO postprocess varsayılanları aynı değere çekildi (testle sabitli).

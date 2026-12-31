@@ -1,5 +1,5 @@
 /**
- * Oculus Mini 2 — Üst Katman (v2-enhance.2)
+ * Oculus Mini 2 — Üst Katman (v2-enhance.3)
  *
  * Birebir V1 kabuğu (`index.html`, `styles.css`, `app.js`, `icon.svg`)
  * değiştirilmeden üzerine eklenen katman. Kabuk dosyalarına dokunmaz;
@@ -7,15 +7,18 @@
  *
  * v1: yerel beyin (hafıza soruları), sahte hassasiyet temizliği,
  *     dinamik düğüm sanitizasyonu, APK bağlantısı, durum kartı.
- * v2: yerel YOLO11n algılama (vendor/ + ORT, eşik DEFAULT_CONFIG'ten),
+ * v2: yerel YOLO11n algılama (vendor/ + ORT, eşik config'den),
  *     tracker + streak onayı, onaylanan nesnelerin V1 deposuna kaydı,
  *     MobileNet kutusuz sahne etiketi (1000 sınıf, yalnızca metin).
+ * v3: Gemini anahtarını kalıcı depodan oturum belleğine alma,
+ *     yerel sahne anlatımı, Sil-düğmesi istisnasıyla güçlendirilmiş
+ *     sanitizasyon, erişilebilirlik CSS'i (odak halkası, 48px hedefler).
  */
 
 import { ObjectMemory, routeIntent, scrubFakePrecision, DEFAULT_CONFIG, Tracker, toTurkishLabel } from '../packages/core/src/index.js';
 import { YoloDetector } from './src/adapters.js';
 
-const LAYER_VERSION = '2.0.0-enhance.2';
+const LAYER_VERSION = '2.0.0-enhance.3';
 const V1_OBJECTS_KEY = 'anikolye_objects_v1'; // V1 app.js LS_KEYS.OBJECTS
 const V2_RELEASES_URL = 'https://github.com/YanlisDegil/OculusMini2/releases';
 const CONF_THRESHOLD = DEFAULT_CONFIG.confidenceThreshold; // 0,25
@@ -104,14 +107,17 @@ function speakTr(text) {
  * yanıtlanamadıysa false (istek V1 akışına bırakılır — uydurma yok).
  */
 function tryLocalAnswer(question) {
+  const localTracks = localState.on
+    ? localState.lastTracks.map((t) => ({ labelTr: toTurkishLabel(t.label), bbox: t.bbox }))
+    : [];
   const routed = routeIntent(question, {
     memory: buildMemoryFromV1(),
-    tracks: [],
-    capabilities: { detector: Boolean(localState.detector), cloudAi: false },
+    tracks: localTracks,
+    capabilities: { detector: localState.on, cloudAi: false },
   });
-  // Canlı sahne sorularını V1'in kendi algılayıcısı yanıtlasın; katman
-  // kamerayı okumuyorken boş sahne anlatmak yanıltıcı olur.
-  if (routed.intent === 'unknown' || routed.intent === 'scene.describe') return false;
+  if (routed.intent === 'unknown') return false;
+  // Yerel algılama kapalıyken canlı sahneyi V1 yanıtlar; açıkken katman tracks'tan anlatır.
+  if (routed.intent === 'scene.describe' && !localState.on) return false;
 
   const addBubble = window.addChatBubble;
   if (typeof addBubble !== 'function') return false;
@@ -153,11 +159,118 @@ document.addEventListener('keydown', (event) => {
 }, true);
 
 // ---------------------------------------------------------------------------
+// 1b) Gemini anahtarı: kalıcı depodan oturum belleğine (OM-003 düzeltmesi)
+// ---------------------------------------------------------------------------
+// V1 anahtarı `anikolye_settings_v1` içinde kalıcı saklar. Katman bunu
+// engeller: yazılan ayarlardan anahtar ayıklanıp oturum belleğine alınır,
+// okurken V1'e geçici olarak geri enjekte edilir. Böylece V1 akışı oturum
+// boyunca çalışır ama anahtar diskte kalıcı olmaz (sayfa kapanınca silinir).
+// Kalıcı çözüm sunucu tarafıdır (services/api); Pages statik olduğu için
+// bu köprü adım uygulanır — bkz. docs/design.md.
+
+const V1_SETTINGS_KEY = 'anikolye_settings_v1';
+const GEMINI_FIELD = 'gemini_api_key';
+const SESSION_KEY = 'om2_gemini_key';
+
+function sessionKeyGet() {
+  try {
+    return sessionStorage.getItem(SESSION_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function sessionKeySet(value) {
+  try {
+    if (value) sessionStorage.setItem(SESSION_KEY, String(value));
+    else sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    /* oturum belleği kullanılamıyorsa anahtar saklanmaz */
+  }
+}
+
+function scrubSettingsJson(json) {
+  try {
+    const settings = JSON.parse(json);
+    if (settings && typeof settings === 'object' && GEMINI_FIELD in settings) {
+      const moved = settings[GEMINI_FIELD];
+      settings[GEMINI_FIELD] = '';
+      if (moved) sessionKeySet(moved);
+      return JSON.stringify(settings);
+    }
+  } catch {
+    /* bozuk JSON aynen bırakılır */
+  }
+  return json;
+}
+
+function injectSettingsJson(json) {
+  const key = sessionKeyGet();
+  if (!key) return json;
+  try {
+    const settings = JSON.parse(json);
+    if (settings && typeof settings === 'object') {
+      settings[GEMINI_FIELD] = key;
+      return JSON.stringify(settings);
+    }
+  } catch {
+    /* bozuk JSON aynen bırakılır */
+  }
+  return json;
+}
+
+function containPersistedKey() {
+  if (typeof Storage === 'undefined' || !Storage.prototype) return;
+  const nativeGet = Storage.prototype.getItem;
+  const nativeSet = Storage.prototype.setItem;
+  if (nativeGet.__om2Patched) return;
+
+  // 1) Varsa mevcut kalıcı anahtarı oturum belleğine taşı ve kalıcı kaydı temizle
+  try {
+    const current = nativeGet.call(localStorage, V1_SETTINGS_KEY);
+    if (typeof current === 'string') {
+      const scrubbed = scrubSettingsJson(current);
+      if (scrubbed !== current) nativeSet.call(localStorage, V1_SETTINGS_KEY, scrubbed);
+    }
+  } catch {
+    /* taşıma başarısızsa katman diğer görevlerle sürer */
+  }
+
+  // 2) Yazmaları ayıkla, okumaları oturum anahtarıyla zenginleştir
+  const patchedGet = function patchedGet(key) {
+    const value = nativeGet.call(this, key);
+    if (key === V1_SETTINGS_KEY && typeof value === 'string') return injectSettingsJson(value);
+    return value;
+  };
+  patchedGet.__om2Patched = true;
+  const patchedSet = function patchedSet(key, value) {
+    const next = (key === V1_SETTINGS_KEY && typeof value === 'string') ? scrubSettingsJson(value) : value;
+    return nativeSet.call(this, key, next);
+  };
+  patchedSet.__om2Patched = true;
+  Storage.prototype.getItem = patchedGet;
+  Storage.prototype.setItem = patchedSet;
+
+  // 3) Alanı oturum anahtarıyla doldur (kullanıcı yazdığını görsün; maskelidir)
+  try {
+    const input = document.getElementById('inputGeminiKey');
+    const key = sessionKeyGet();
+    if (input && key && !input.value) input.value = key;
+  } catch {
+    /* alan yoksa sorun değil */
+  }
+}
+
+containPersistedKey();
+
+// ---------------------------------------------------------------------------
 // 2) Sahte hassasiyet temizliği + dinamik düğüm sanitizasyonu
 // ---------------------------------------------------------------------------
 
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'SELECT']);
 const REMOVE_TAGS = new Set(['IFRAME', 'OBJECT', 'EMBED']);
+// V1'in kendi düğmeleri (Nesneler ekranındaki Sil) bu kalıpla çalışır; koru.
+const TRUSTED_ONCLICK = /^\s*delete(Object|Person)\(\d+\)\s*;?\s*$/;
 
 function scrubTextNode(node) {
   const before = node.nodeValue;
@@ -167,15 +280,23 @@ function scrubTextNode(node) {
 }
 
 function sanitizeElement(el) {
-  if (REMOVE_TAGS.has(el.tagName)) {
+  const tag = String(el.tagName || '').toUpperCase();
+  // SVG içindeki <script> çalıştırılabilir; HTML akışını bozmayalım diye
+  // yalnızca SVG ad-alanındakini söküyoruz.
+  if (tag === 'SCRIPT' && String(el.namespaceURI || '').includes('svg')) {
+    el.remove();
+    return;
+  }
+  if (REMOVE_TAGS.has(tag)) {
     el.remove();
     return;
   }
   for (const attr of [...el.attributes]) {
     const name = attr.name.toLocaleLowerCase('tr-TR');
     if (name.startsWith('on')) {
-      el.removeAttribute(attr.name);
-    } else if (['href', 'src', 'action', 'formaction'].includes(name)
+      const trusted = name === 'onclick' && TRUSTED_ONCLICK.test(attr.value);
+      if (!trusted) el.removeAttribute(attr.name);
+    } else if (['href', 'src', 'action', 'formaction', 'xlink:href'].includes(name)
       && /^\s*(javascript|data\s*:\s*text\/html)/i.test(attr.value)) {
       el.removeAttribute(attr.name);
     }
@@ -210,6 +331,24 @@ const observer = new MutationObserver((mutations) => {
   }
 });
 observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+
+// ---------------------------------------------------------------------------
+// 2b) Erişilebilirlik CSS'i (kabuk styles.css'ine dokunmadan katman ekler)
+// ---------------------------------------------------------------------------
+
+function injectA11yCss() {
+  if (document.getElementById('om2A11yCss')) return;
+  const style = document.createElement('style');
+  style.id = 'om2A11yCss';
+  style.textContent = [
+    ':focus-visible{outline:3px solid #f59e0b;outline-offset:2px;border-radius:4px}',
+    '.src-tab,.icon-btn,.perm-btn,.small-btn{min-height:48px}',
+    'input[type="text"],input[type="url"],input[type="password"],select,textarea{min-height:48px}',
+    '.del-btn{min-width:44px;min-height:44px}',
+    '@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}',
+  ].join('\n');
+  document.head.appendChild(style);
+}
 
 // ---------------------------------------------------------------------------
 // 3) APK bağlantısını V2'ye yönlendir
@@ -562,10 +701,14 @@ async function injectStatusCard() {
   heading.textContent = 'Oculus Mini 2 Yerel Katmanı';
   card.appendChild(heading);
 
+  const hasSessionKey = Boolean(sessionKeyGet());
   const list = document.createElement('ul');
   const items = [
     'Bu katman V1 kabuğunu değiştirmez; hafıza sorularını internet olmadan yanıtlar.',
     `Yerel YOLO algılama güven eşiği ${CONF_TR} — daha fazla nesne için düşürüldü; yanlış pozitifler üst üste kare onayıyla elenir.`,
+    hasSessionKey
+      ? 'Gemini anahtarı: kalıcı depoya yazılmaz; yalnızca bu oturumda bellekte tutulur (oturumda kayıtlı).'
+      : 'Gemini anahtarı: kalıcı depoya yazılmaz; yalnızca bu oturumda bellekte tutulur (kayıtlı anahtar yok).',
     'Yerel modeller (vendor): kontrol ediliyor…',
     `Katman sürümü: ${LAYER_VERSION}`,
   ];
@@ -602,7 +745,7 @@ async function injectStatusCard() {
     probeVendorFile('./vendor/yolo11n.onnx'),
     probeVendorFile('./vendor/face-api.esm.js'),
   ]);
-  itemEls[2].textContent =
+  itemEls[3].textContent =
     `Yerel modeller (vendor): YOLO ${yolo ? 'hazır' : 'yok'} · yüz motoru ${faceApi ? 'hazır' : 'yok'}.`;
 }
 
@@ -610,6 +753,7 @@ async function injectStatusCard() {
 // Başlat
 // ---------------------------------------------------------------------------
 
+injectA11yCss();
 repointApkLink();
 injectStatusCard().catch(() => { /* kart gösterilemezse uygulama etkilenmesin */ });
 try {
