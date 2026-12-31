@@ -9,35 +9,41 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const WEB = join(ROOT, 'apps/web');
 const read = (p) => readFileSync(join(WEB, p), 'utf8');
 
-// NOT (2026-12-31): Kullanıcının açık isteğiyle apps/web'in kabuğu
-// (index.html, styles.css, app.js, icon.svg) V1 ana sitesinden BİREBİR
-// kopyalandı. V1 kodundaki bilinen sorunlar (innerHTML, CDN, tarayıcıda
-// anahtar alanı) bu yüzden aynen mevcuttur; ayrıntı ve üstüne eklenecek
-// V2 katmanı planı docs/design.md'dedir. Aşağıdaki OM-005/OM-003 kontrolleri
-// V2'nin kendi katman dosyaları (src/adapters.js, v2-enhance.js) için
-// geçerlidir; kabuk birebirliği SHA-256 sabitleriyle kilitlidir.
-// Tek istisna: index.html'e görsel fark üretmeyen tek satırlık
-// `<script type="module" src="./v2-enhance.js">` etiketi eklendi.
+// NOT (2026-12-31): Kabuk görünümü V1 ana sitesiyle birebirdi. Kullanıcının
+// onayı ve "aklına gelen tüm yükseltmeleri yap" yetkisiyle (katman v4):
+//  - app.js içindeki innerHTML kullanımları DOM API'sine çevrildi (OM-005),
+//    yüz modeli URL'si yerel vendor'a alındı.
+//  - index.html'deki CDN scriptleri yerel vendor dosyalarına alındı;
+//    tek satırlık v2-enhance.js etiketi korundu.
+// styles.css ve icon.svg hâlâ V1 ile baytı baytına aynıdır.
+// Hashler bu durumu sabitler; sapma olursa test haber verir.
 
-test('web: V1 kabuğu — app/styles/icon birebir, index yalnızca katman etiketiyle sabitli', () => {
+test('web: V1 kabuğu — styles/icon birebir; app/index güvenlik düzeltmeleriyle sabitli', () => {
   const V1_SHA256 = {
-    'index.html': '99891710acda9a2f532dbd928c054c16e39aab13e646846342abeadf0d9b811f',
+    'index.html': 'e3482bb7b08373ffc221972805d60dd2c311bc1e8a7d1f8cb435fd35bd4b0ca4',
     'styles.css': '3c405a1b5e1e38e878c556d5ca8bdda1edf60412d7e0d204a90bf1d849a02d64',
-    'app.js': '072067b834e88d897f10d9a14abeaaadb1fb68bc1f309d41cb7b4407fe141eaa',
+    'app.js': '7766796d0a90bcd5313452ad306fd40fc906f48f6d5253b45497f1924327584e',
     'icon.svg': '75f10c5d4ba5cc7564bfec175bc827abaf0c524756a4a682c660de77f9354079',
   };
   for (const [file, expected] of Object.entries(V1_SHA256)) {
     const actual = createHash('sha256').update(readFileSync(join(WEB, file))).digest('hex');
-    assert.equal(actual, expected, `${file} V1 kopyasından sapmış — birebirlik bozuldu`);
+    assert.equal(actual, expected, `${file} sabitlenen sürümden sapmış`);
   }
-  assert.match(read('index.html'), /<script type="module" src="\.\/v2-enhance\.js"><\/script>/, 'katman etiketi tek satır olmalı');
+  const html = read('index.html');
+  assert.match(html, /<script type="module" src="\.\/v2-enhance\.js"><\/script>/, 'katman etiketi tek satır olmalı');
+  assert.doesNotMatch(html, /<script[^>]+src=["']https?:\/\//i, 'CDN scripti olmamalı; kitaplıklar yerel vendor');
+  assert.match(html, /src="\.\/vendor\/face-api\.js"/);
+  assert.match(html, /src="\.\/vendor\/coco-ssd\.min\.js"/);
+  assert.match(html, /src="\.\/vendor\/mobilenet\.min\.js"/);
+  assert.match(html, /src="\.\/vendor\/peerjs\.min\.js"/);
 });
 
-test('web: OM-005 (V2 katmanı) — katman dosyaları innerHTML kullanmaz, inline handler yok', () => {
-  for (const f of ['src/adapters.js', 'v2-enhance.js']) {
+test('web: OM-005 — kabuk dahil hiçbir web dosyası innerHTML kullanmaz, inline handler yok', () => {
+  for (const f of ['app.js', 'src/adapters.js', 'v2-enhance.js']) {
     assert.doesNotMatch(read(f), /\.innerHTML\s*\+?=/, `${f} içinde innerHTML ataması olmamalı`);
     assert.doesNotMatch(read(f), /insertAdjacentHTML/, `${f} içinde insertAdjacentHTML olmamalı`);
   }
+  assert.doesNotMatch(read('app.js'), /on(click|error|load)\s*=\s*"/i, 'app.js içinde inline olay niteliği olmamalı');
   const html = read('index.html');
   assert.doesNotMatch(html, /\son(click|load|error|change|submit)\s*=/i, 'inline olay yöneticisi olmamalı');
   assert.match(html, /lang="tr"/);
@@ -54,7 +60,7 @@ test('web: OM-003 (V2 katmanı) — katman localStorage\'a anahtar/token yazmaz'
   }
 });
 
-test('web: üst katman — enhance çekirdeğe bağlı, APK V2\'ye işaret eder', () => {
+test('web: üst katman v4 — enhance çekirdeğe bağlı, sunucu köprüsü ve profiller tanımlı', () => {
   const enhance = read('v2-enhance.js');
   assert.match(enhance, /from '\.\.\/packages\/core\/src\/index\.js'/, 'enhance çekirdeği içe aktarmalı');
   assert.match(enhance, /routeIntent/, 'yerel beyin routeIntent kullanmalı');
@@ -65,13 +71,19 @@ test('web: üst katman — enhance çekirdeğe bağlı, APK V2\'ye işaret eder'
   assert.match(enhance, /YoloDetector/, 'yerel YOLO algılama bağlı olmalı');
   assert.match(enhance, /om2Overlay/, 'yerel kutu canvası olmalı');
   assert.match(enhance, /btnManualScan/, 'yerel Tara yakalaması olmalı');
-  assert.match(enhance, /2\.0\.0-enhance\.3/, 'katman sürümü v3 olmalı');
+  assert.match(enhance, /2\.0\.0-enhance\.4/, 'katman sürümü v4 olmalı');
   assert.match(enhance, /DEFAULT_CONFIG\.confidenceThreshold/, 'eşik tek kaynaktan (config 0,25) gelmeli');
   assert.match(enhance, /om2_gemini_key/, 'anahtar oturum belleğinde tutulmalı');
   assert.match(enhance, /anikolye_settings_v1/, 'V1 ayar anahtarı bilinmeli');
   assert.match(enhance, /focus-visible/, 'odak halkası CSSi olmalı');
   assert.match(enhance, /prefers-reduced-motion/, 'azaltılmış hareket desteği olmalı');
   assert.match(enhance, /delete\(Object\|Person\)/, 'Sil düğmesi istisnası olmalı');
+  assert.match(enhance, /extractSettingsSecret/, 'anahtar ayıklama çekirdekten gelmeli');
+  assert.match(enhance, /formatObjectPosition/, 'kadraj konumu anlatımı bağlı olmalı');
+  assert.match(enhance, /om2_api_base/, 'sunucu adresi oturumda tutulmalı');
+  assert.match(enhance, /\/v1\/cloud\/analyze/, 'izinli bulut etiketi ucu kullanılmalı');
+  assert.match(enhance, /om2_profile/, 'tarama profili tercihi olmalı');
+  assert.match(enhance, /VENDOR_FALLBACKS/, 'CDN yedeği tanımlı olmalı');
 });
 
 test('web: V1 ekran düzeni — 5 ekran + alt gezinme (Kamera/Asistan/Nesneler/Kişiler/Gizlilik)', () => {

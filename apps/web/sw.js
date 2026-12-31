@@ -4,7 +4,7 @@
  * Model dosyaları ilk başarılı indirmede önbelleğe girer; "çevrimdışı hazır"
  * durumu UI'da ancak model gerçekten yüklendiğinde gösterilir.
  */
-const SHELL_CACHE = 'oculus-mini-2-shell-v7';
+const SHELL_CACHE = 'oculus-mini-2-shell-v8';
 const VENDOR_CACHE = 'oculus-mini-2-vendor-v1';
 
 const SHELL_FILES = [
