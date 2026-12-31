@@ -1,5 +1,14 @@
 # Test Raporu
 
+## 2026-12-31 (güncelleme 5) — Katman v4: kabuk güvenlik düzeltmesi + sunucu köprüsü
+
+- Kabuk `app.js`: 5 `innerHTML` noktası DOM API'sine çevrildi (kamera seçici, toggle düğmesi, nesne/kişi listeleri; Sil düğmeleri addEventListener) — OM-005 kabukta da kapandı; statik test artık kabuk dosyalarını da kapsıyor. Yüz model URL'si `./vendor/models`.
+- Kabuk `index.html`: face-api/coco-ssd/mobilenet/peerjs CDN etiketleri yerel `vendor/` dosyalarına alındı; 4 yeni vendor girdisi pinli SHA-256 ile eklendi (hash'ler npm tarball'larından sandbox'ta hesaplandı; nihai indirme doğrulaması CI'da). Katman, kitaplık yüklenemezse aynı sürümü CDN'den yedekler.
+- `extractSettingsSecret` çekirdeğe taşındı + birim testli; enhance bunu kullanıyor.
+- Sunucu köprüsü: karttan adres/token (yalnızca oturum), bilinmeyen soru → `/v1/assistant/ask`, düğmeyle izinli kare → `/v1/cloud/analyze` (OM-001). Sunucu yoksa/aksa V1 akışı sürer.
+- Profiller (Hızlı/Dengeli/Tasarruf), IP kamera görselinde yerel YOLO, kadraj konumu cümleleri, konuşma hızı, tek seferlik karşılama balonu.
+- Wake Lock zaten V1 kabuğunda var (chkBackgroundMode) — dokunulmadı.
+
 ## 2026-12-31 (güncelleme 4) — Katman v3: anahtar koruması, yerel sahne, a11y CSS
 
 - Gemini anahtarı kalıcı ayarlardan (`anikolye_settings_v1`) oturum belleğine taşınıyor; yazmalar ayıklanıyor, okumalar geçici enjekte ediliyor — V1 akışı oturum boyu çalışır, anahtar diskte kalmaz (OM-003 hafifletmesi; tam çözüm sunucu).

@@ -269,7 +269,7 @@ async function loadModels() {
 
   const loadFace = async () => {
     if (typeof faceapi === "undefined") return false;
-    const MODEL_URL = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/model/";
+    const MODEL_URL = "./vendor/models";
     await withTimeout(
       Promise.all([
         faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
@@ -325,9 +325,20 @@ async function refreshCameraList() {
     const cams = devices.filter((d) => d.kind === "videoinput");
     const sel = document.getElementById("cameraSelect");
     const prev = sel.value;
-    sel.innerHTML = cams.length
-      ? cams.map((c, i) => `<option value="${escapeHtml(c.deviceId)}">${escapeHtml(c.label || `Kamera ${i + 1}`)}</option>`).join("")
-      : `<option value="">Varsayılan Kamera</option>`;
+    sel.replaceChildren();
+    if (cams.length) {
+      cams.forEach((c, i) => {
+        const opt = document.createElement("option");
+        opt.value = c.deviceId;
+        opt.textContent = c.label || `Kamera ${i + 1}`;
+        sel.appendChild(opt);
+      });
+    } else {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "Varsayılan Kamera";
+      sel.appendChild(opt);
+    }
     if (prev && cams.some((c) => c.deviceId === prev)) sel.value = prev;
   } catch (_) {}
 }
@@ -386,7 +397,7 @@ function onCameraStarted(label) {
     pPrev.play().catch(() => {});
     if (pHold) pHold.style.display = "none";
   }
-  document.getElementById("btnToggleCam").innerHTML = "<span>⏹ Kamerayı Durdur</span>";
+  document.getElementById("btnToggleCam").textContent = "⏹ Kamerayı Durdur";
   document.getElementById("connDot").classList.remove("off");
   document.getElementById("connSubtitle").textContent = `${label} aktif · 0,5 sn tarama`;
   enableWakeLock();
@@ -421,7 +432,7 @@ function stopAllCameras() {
   ipImg.classList.add("hidden");
   ctx.clearRect(0, 0, overlay.width, overlay.height);
   document.getElementById("camPlaceholder").style.display = "flex";
-  document.getElementById("btnToggleCam").innerHTML = "<span>📷 Kamerayı Başlat</span>";
+  document.getElementById("btnToggleCam").textContent = "📷 Kamerayı Başlat";
   document.getElementById("connDot").classList.add("off");
   document.getElementById("connSubtitle").textContent = "Kamera kapalı";
   document.getElementById("scanTimerText").textContent = "Beklemede";
@@ -1146,27 +1157,85 @@ document.getElementById("btnAddPerson").addEventListener("click", () => {
 function renderMemory() {
   const objs = getLocalObjects();
   const ppl = getLocalPeople();
-  document.getElementById("objectList").innerHTML = objs.length
-    ? objs.map((o) => `
-      <div class="memory-item">
-        <div class="memory-left">
-          ${o.image_thumb ? `<img class="thumb-img" src="${escapeHtml(o.image_thumb)}" alt="${escapeHtml(o.label)}" />` : ""}
-          <div><h3>${escapeHtml(o.label)}</h3><p>${escapeHtml(o.captured_at)} · Güven: %${Math.round(o.confidence * 100)}</p></div>
-        </div>
-        <button class="del-btn" onclick="deleteObject(${Number(o.id)})">Sil</button>
-      </div>`).join("")
-    : `<div class="card"><p class="muted">Henüz kaydedilmiş nesne yok.</p></div>`;
+  const objectList = document.getElementById("objectList");
+  objectList.replaceChildren();
+  if (objs.length) {
+    for (const o of objs) {
+      const item = document.createElement("div");
+      item.className = "memory-item";
+      const left = document.createElement("div");
+      left.className = "memory-left";
+      if (o.image_thumb) {
+        const img = document.createElement("img");
+        img.className = "thumb-img";
+        img.src = o.image_thumb;
+        img.alt = String(o.label ?? "");
+        left.appendChild(img);
+      }
+      const textBox = document.createElement("div");
+      const title = document.createElement("h3");
+      title.textContent = String(o.label ?? "");
+      const meta = document.createElement("p");
+      meta.textContent = o.captured_at ? String(o.captured_at) : "";
+      textBox.append(title, meta);
+      left.appendChild(textBox);
+      const del = document.createElement("button");
+      del.className = "del-btn";
+      del.type = "button";
+      del.textContent = "Sil";
+      del.addEventListener("click", () => window.deleteObject(Number(o.id)));
+      item.append(left, del);
+      objectList.appendChild(item);
+    }
+  } else {
+    const card = document.createElement("div");
+    card.className = "card";
+    const p = document.createElement("p");
+    p.className = "muted";
+    p.textContent = "Henüz kaydedilmiş nesne yok.";
+    card.appendChild(p);
+    objectList.appendChild(card);
+  }
 
-  document.getElementById("peopleList").innerHTML = ppl.length
-    ? ppl.map((p) => `
-      <div class="memory-item">
-        <div class="memory-left">
-          ${p.photo_thumb ? `<img class="thumb-img" src="${escapeHtml(p.photo_thumb)}" alt="${escapeHtml(p.name)}" />` : ""}
-          <div><h3>${escapeHtml(p.name)}</h3><p>${escapeHtml(p.relation || "İzinli kişi")} · 128-D Yüz Kayıtlı</p></div>
-        </div>
-        <button class="del-btn" onclick="deletePerson(${Number(p.id)})">Sil</button>
-      </div>`).join("")
-    : `<div class="card"><p class="muted">Henüz izinli kişi eklenmedi.</p></div>`;
+  const peopleList = document.getElementById("peopleList");
+  peopleList.replaceChildren();
+  if (ppl.length) {
+    for (const person of ppl) {
+      const item = document.createElement("div");
+      item.className = "memory-item";
+      const left = document.createElement("div");
+      left.className = "memory-left";
+      if (person.photo_thumb) {
+        const img = document.createElement("img");
+        img.className = "thumb-img";
+        img.src = person.photo_thumb;
+        img.alt = String(person.name ?? "");
+        left.appendChild(img);
+      }
+      const textBox = document.createElement("div");
+      const title = document.createElement("h3");
+      title.textContent = String(person.name ?? "");
+      const meta = document.createElement("p");
+      meta.textContent = `${person.relation || "İzinli kişi"} · 128-D Yüz Kayıtlı`;
+      textBox.append(title, meta);
+      left.appendChild(textBox);
+      const del = document.createElement("button");
+      del.className = "del-btn";
+      del.type = "button";
+      del.textContent = "Sil";
+      del.addEventListener("click", () => window.deletePerson(Number(person.id)));
+      item.append(left, del);
+      peopleList.appendChild(item);
+    }
+  } else {
+    const card = document.createElement("div");
+    card.className = "card";
+    const p = document.createElement("p");
+    p.className = "muted";
+    p.textContent = "Henüz izinli kişi eklenmedi.";
+    card.appendChild(p);
+    peopleList.appendChild(card);
+  }
 }
 
 window.deleteObject = (id) => { setLocalObjects(getLocalObjects().filter((o) => o.id !== id)); renderMemory(); };

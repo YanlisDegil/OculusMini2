@@ -56,3 +56,25 @@ export function scrubFakePrecision(text) {
   }
   return out;
 }
+
+/**
+ * Ayarlar nesnesinden gizli alanı ayıklar (OM-003 üst katman köprüsü için
+ * saf yardımcı). Girdi değiştirilmez; `clean` kopyasında alan boşaltılır,
+ * `extracted` taşınan değeri taşır (oturum belleğine yazmak çağıranın işidir).
+ *
+ * @param {object} settings
+ * @param {string} field gizli alan adı (varsayılan: V1'in gemini alanı)
+ * @returns {{ clean: object, extracted: object }}
+ */
+export function extractSettingsSecret(settings, field = 'gemini_api_key') {
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+    return { clean: settings, extracted: {} };
+  }
+  const clean = { ...settings };
+  const extracted = {};
+  if (field in clean) {
+    if (clean[field]) extracted[field] = clean[field];
+    clean[field] = '';
+  }
+  return { clean, extracted };
+}

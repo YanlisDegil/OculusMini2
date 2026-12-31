@@ -1,77 +1,71 @@
-# Tasarım Soy Ağacı — V1'den V2'ye (birebir kopya + üst katman)
+# Tasarım Soy Ağacı — V1'den V2'ye (görünüm birebir + güvenlik düzeltmeleri)
 
-Kullanıcının açık isteğiyle (31 Ara 2026: "Birebir aynısını geçir dedim sana")
-arayüz kabuğu, V1 ana sitesinin (`cengizcaglar973-sys/Oculus-Mini`, `docs/` klasörü)
-dosyalarından **baytı baytına aynı** kopyalandı. Tek istisna: `index.html`'e
-görsel fark üretmeyen tek satırlık katman yükleyici etiketi eklendi
-(`<script type="module" src="./v2-enhance.js">`). Kabuk dosyaları hash
-sabitleriyle test altında kilitlidir (`packages/core/test/web-static.test.js`).
+Arayüz kabuğu V1 ana sitesinden (`cengizcaglar973-sys/Oculus-Mini`, `docs/`)
+alındı. **Görünüm birebirdir** (aynı HTML yapısı/CSS). Kullanıcının 31 Ara 2026
+onayıyla ("aklına gelen tüm yükseltmeleri yap") kabuk kodunda güvenlik
+düzeltmeleri yapıldı; dosyalar hash sabitleriyle test altındadır
+(`packages/core/test/web-static.test.js`).
 
-## Birebir kopyalanan dosyalar (V1 `docs/` → V2 `apps/web/`)
+## Kabuk dosyalarının durumu
 
-| Dosya | SHA-256 |
+| Dosya | Durum |
 |---|---|
-| `index.html` | `99891710acda9a2f532dbd928c054c16e39aab13e646846342abeadf0d9b811f` (+ katman etiketi) |
-| `styles.css` | `3c405a1b5e1e38e878c556d5ca8bdda1edf60412d7e0d204a90bf1d849a02d64` |
-| `app.js` | `072067b834e88d897f10d9a14abeaaadb1fb68bc1f309d41cb7b4407fe141eaa` |
-| `icon.svg` | `75f10c5d4ba5cc7564bfec175bc827abaf0c524756a4a682c660de77f9354079` |
+| `index.html` | V1 ile aynı yapı; CDN scriptleri yerel `vendor/` dosyalarına alındı, tek satırlık `v2-enhance.js` etiketi |
+| `styles.css` | V1 ile **baytı baytına aynı** |
+| `app.js` | V1 ile aynı akış/görünüm; 5 `innerHTML` noktası DOM API'sine çevrildi (OM-005 kapandı), yüz modeli URL'si `./vendor/models` |
+| `icon.svg` | V1 ile **baytı baytına aynı** |
 
-## Üst katman — `apps/web/v2-enhance.js` (sürüm 2.0.0-enhance.3)
+Pinli hash'ler: index `e3482bb7…0ca4`, app `7766796d…7584e`,
+styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
 
-Kabuğa dokunmadan, DOM üzerinden çalışan katman:
+## Üst katman — `apps/web/v2-enhance.js` (sürüm 2.0.0-enhance.4)
 
-1. **Yerel beyin:** Asistan'daki "X nerede / en son ne zaman görüldü?", yardım
-   ve kişi sorularını çekirdek `routeIntent` + V1 nesne deposu
-   (`anikolye_objects_v1`) üzerinden **internetsiz** yanıtlar. Canlı sahne ve
-   anlaşılmayan sorular V1 akışına bırakılır (uydurma yok).
-2. **Sahte hassasiyet temizliği:** Ekrana yazılan "%92 güven" ve kutudan
-   türetilen metre mesafelerini kaldırır (`scrubFakePrecision`, OM-011/022).
-   Pil yüzdesi gibi gerçek ölçümlere dokunmaz.
-3. **Dinamik düğüm sanitizasyonu:** Sonradan eklenen öğelerden olay
-   yöneticisi niteliklerini ve `javascript:` adreslerini söker (OM-005
-   hafifletmesi). V1'in kendi Sil düğmelerinin (`deleteObject(...)`)
-   kalıbına istisna tanınır; SVG içi `<script>` de sökülür.
+1. **Yerel beyin:** hafıza/yardım/kişi sorularını çekirdek `routeIntent` +
+   V1 nesne deposu üzerinden internetsiz yanıtlar.
+2. **Sahte hassasiyet temizliği:** "%92 güven" ve kutudan metre mesafesi
+   metinlerini kaldırır; pil yüzdesine dokunmaz (OM-011/022).
+3. **Dinamik düğüm sanitizasyonu:** sonradan eklenen öğelerden olay
+   yöneticisi niteliklerini/`javascript:` adreslerini söker (kabuk artık
+   innerHTML üretmediği için ikinci hat).
 4. **APK↓ bağlantısı** V2 deposunun releases sayfasına yönlendirilir.
-5. **Durum kartı:** Gizlilik ekranına yerel model mevcudiyetini ve anahtar
-   durumunu dürüstçe gösteren kart ekler.
-6. **Yerel YOLO algılama:** Vendor'daki YOLO11n + ORT ile kutulu algılama;
-   güven eşiği çekirdek config'den gelir (**0,25**). Kutular katmana ait
-   `#om2Overlay` canvas'ına çizilir; V1 canvas'ı yerel modda gizlenir.
-   Tracker streak'i ≥2 olan nesneler V1 deposuna kaydedilir. "Şimdi Tara"
-   yerel modda katmana gider; ölçülen hız kartta gösterilir.
-7. **MobileNet kutusuz etiketi:** YOLO kutu bulamazsa alpha 1.0
-   MobileNet (1000 ImageNet sınıfı) üst etiketi Türkçe kısa karşılığıyla
-   **kutusuz** bildirir (sınıflandırıcıya sahte kutu üretilmez, OM-010).
-8. **Anahtar koruması (v3):** V1'in kalıcı ayar deposundaki Gemini anahtarı
-   oturum belleğine alınır; yazmalar ayıklanır, okumalar geçici enjekte
-   edilir. Anahtar diskte kalıcı olmaz, sayfa kapanınca silinir (OM-003).
-9. **Yerel sahne anlatımı (v3):** Yerel YOLO açıkken "Önümde ne var?" sorusu
-   katmanın kendi track'lerinden çevrimdışı yanıtlanır.
-10. **Erişilebilirlik CSS'i (v3):** Odak halkası (`:focus-visible`), 48px
-    dokunma hedefleri ve `prefers-reduced-motion` desteği katman tarafından
-    eklenir; kabuk `styles.css`'i değişmez.
+5. **Durum kartı:** model mevcudiyeti, anahtar durumu, profiller.
+6. **Yerel YOLO algılama:** vendor YOLO11n + ORT, eşik config'den (0,25),
+   `#om2Overlay` canvas'ı, streak onayıyla V1 deposuna kayıt, ölçülen hız.
+   Cihaz + IP kamera görselinde çalışır. "Şimdi Tara" yerel modda katmana gider.
+7. **MobileNet kutusuz etiketi:** alpha 1.0, 1000 sınıf, Türkçe kısa sözlük.
+8. **Anahtar koruması:** V1'in kalıcı ayarındaki Gemini anahtarı oturum
+   belleğine alınır (ayıklama çekirdekte `extractSettingsSecret`, testli).
+9. **Yerel sahne anlatımı:** kadraj konumu (sol/orta/sağ) dahil.
+10. **Erişilebilirlik CSS'i:** odak halkası, 48px hedefler, azaltılmış hareket.
+11. **Sunucu köprüsü (v4):** adres/token yalnızca oturum belleğinde;
+    bilinmeyen sorular `services/api`'ye gider, kare yalnızca düğmeyle
+    ve izin bayraklarıyla sunucuya gider (OM-001). Token yoksa sunucu
+    kendi politikasıyla reddeder.
+12. **Tarama profilleri (v4):** Hızlı/Dengeli/Tasarruf (aralık + eşik).
+13. **Konuşma hızı + karşılama balonu (v4).**
+14. **CDN yedeği (v4):** vendor kitaplıklarından biri yüklenemezse aynı
+    sürüm CDN'den yedeklenir; site kilitlenmez.
+
+## Bilinen gerilemeler / sınırlar
+
+| Konu | Durum |
+|---|---|
+| Kabuk `innerHTML` (OM-005) | **Düzeltildi** (DOM API; test kabuğu da kapsar) |
+| CDN kitaplıkları | **Yerelleştirildi** (vendor, pinli hash); yüklenemezse CDN yedeği |
+| COCO/MobileNet ağırlıkları | Hâlâ uzak sunucudan iner (yerel YOLO çevrimdışı yoldur) |
+| Gemini anahtarı tarayıcıda (OM-003) | Kalıcı depoda değil, oturum belleğinde; sunucu köprüsü v4'te |
+| "% güven" / bbox mesafesi (OM-011/022) | Temizleniyor; kabuk artık nesne listesinde yüzde basmıyor |
+| Dokunma hedefi / odak / hareket | Katman CSS'i ile düzeltildi |
+| Open-vocab sınıflar | Değerlendirildi (`docs/open-vocab-evaluation.md`); ağırlık pinleri sandbox'ta doğrulanamadığı için uygulanmadı |
 
 ## Birebir olmayan, V2'de korunan dosyalar
 
-- `manifest.json` — V2'nin PNG ikon setine sahip sürümü korundu (V1'deki tek
-  `icon.svg`'li sürüm yerine). Görsel fark üretmez; kurulum ikonu için gerekli.
-- `sw.js` — V2 servis işçisi (kabuk sürüm v7; `./v2-enhance.js` kabukta).
-- `src/adapters.js`, `packages/core/`, `services/api/` — V2 çekirdeği; üst
-  katman bunları kullanır.
-
-## Bilinen gerilemeler (birebir kopyanın sonucu — bilinçli kabul edildi)
-
-| Sorun | Durum |
-|---|---|
-| Modeller CDN'den yükleniyor (çevrimdışı kilit yok) | Yerel YOLO (vendor) eklendi; V1'in CDN akışı kabukta duruyor, yerel mod karttan açılır |
-| `innerHTML` ile liste üretimi (OM-005) | Dinamik düğüm sanitizasyonu + Sil istisnası eklendi; kabuk içi kullanımların tam düzeltmesi kabuk değişikliği gerektirir (hash politikası) |
-| Gemini anahtar alanı tarayıcıda (OM-003) | **Hafifletildi:** anahtar kalıcı depodan oturum belleğine alındı; tam çözüm sunucuda tutmak (statik Pages'ta sunucu yok) |
-| APK↓ düğmesi V1 release'ine işaret ediyordu | **Düzeltildi:** V2 releases sayfasına yönlendirildi |
-| "% güven" ve bbox'tan mesafe gösterimleri (OM-011/022) | **Düzeltildi:** katman metinleri temizler |
-| 44px dokunma hedefleri, `:focus-visible` ve azaltılmış hareket yok | **Düzeltildi (katman CSS'i):** 48px hedefler, odak halkası, azaltılmış hareket |
+- `manifest.json` — V2 PNG ikon seti. Görsel fark üretmez.
+- `sw.js` — V2 servis işçisi (kabuk sürüm v8).
+- `src/adapters.js`, `packages/core/`, `services/api/` — V2 çekirdeği + API.
 
 ## Not
 
 V1 deposunda kök `LICENSE` bulunmuyor; tasarım ve ikon, kullanıcının açık
-isteğiyle kendi projesi olan V1'den birebir alındı. V2 kodu AGPL-3.0 lisanslıdır
+isteğiyle kendi projesi olan V1'den alındı. V2 kodu AGPL-3.0 lisanslıdır
 (bkz. ADR-0002). V1 deposuna hiçbir yazma yapılmadı.

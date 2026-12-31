@@ -5,7 +5,7 @@ import { AppError, toErrorResponse, USER_MESSAGES_TR } from '../src/errors.js';
 import {
   generateAesKey, encryptJson, decryptJson, exportKeyRaw, importKeyRaw, sha256Hex,
 } from '../src/crypto.js';
-import { redactForLog, scrubFakePrecision } from '../src/redact.js';
+import { redactForLog, scrubFakePrecision, extractSettingsSecret } from '../src/redact.js';
 import { RateLimiter } from '../src/rate-limit.js';
 import { normalizeLabelTr, toTurkishLabel, COCO_LABELS_TR } from '../src/labels-tr.js';
 
@@ -104,4 +104,17 @@ test('OM-011/022: gerçek ölçümler temizleyiciye takılmaz', () => {
   assert.equal(scrubFakePrecision('0,5 saniyede bir tara'), '0,5 saniyede bir tara');
   assert.equal(scrubFakePrecision(''), '');
   assert.equal(scrubFakePrecision(null), null);
+});
+
+test('OM-003: extractSettingsSecret gizli alanı ayıklar, girdiyi değiştirmez', () => {
+  const orig = { gemini_api_key: 'AIza-secret', offline_mode: 'false', other: 1 };
+  const { clean, extracted } = extractSettingsSecret(orig);
+  assert.equal(clean.gemini_api_key, '', 'temiz kopyada alan boş olmalı');
+  assert.equal(clean.offline_mode, 'false', 'diğer alanlar korunmalı');
+  assert.equal(extracted.gemini_api_key, 'AIza-secret');
+  assert.equal(orig.gemini_api_key, 'AIza-secret', 'girdi nesnesi değişmemeli');
+  const empty = extractSettingsSecret({ gemini_api_key: '' });
+  assert.deepEqual(empty.extracted, {});
+  assert.deepEqual(extractSettingsSecret(null), { clean: null, extracted: {} });
+  assert.deepEqual(extractSettingsSecret([1, 2]).extracted, {});
 });

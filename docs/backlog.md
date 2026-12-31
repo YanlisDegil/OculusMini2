@@ -9,7 +9,9 @@ Her iş; değişen dosyalar, test ve kalan risk ile kapanır. "UI bitti" yerine 
 - [x] Üst katman v2: yerel YOLO11n algılama (vendor, eşik 0,25), tracker+streak kayıt, MobileNet kutusuz etiketi, günlük eşanlamlı etiketler
 - [x] Üst katman v3: Gemini anahtarı kalıcı depodan oturum belleğine, yerel sahne anlatımı, Sil istisnalı sanitizasyon, erişilebilirlik CSS'i (odak halkası, 48px hedefler, azaltılmış hareket)
 - [x] Açık kelime hazinesi değerlendirmesi — bkz. `docs/open-vocab-evaluation.md`
-- [ ] Üst katman v4: kabuk içi `innerHTML` tam düzeltmesi (kabuk değişikliği kararı), sunucu anahtarı dağıtımı (`services/api`), open-vocab uygulama (pinli ağırlık + CI doğrulaması sonrası)
+- [x] Üst katman v4: kabuk `innerHTML` tam düzeltmesi (görünüm birebir), CDN kitaplıkları yerelleştirildi (pinli hash + CDN yedeği), sunucu köprüsü (`services/api` soru + izinli kare), tarama profilleri, IP kamerada yerel YOLO, kadraj konumu anlatımı, konuşma hızı, karşılama balonu
+- [ ] Open-vocab uygulama: ağırlık pinleri sandbox dışı doğrulanıp CI'da yeşil olduktan sonra adapter + karttan açma
+- [ ] YOLO11s model seçeneği (pinli ağırlık doğrulaması sonrası)
 
 - [x] Ortak çekirdek: detection/tracker/scheduler/memory/intent/face/consent/pairing/cloudgate/crypto/config/errors (§119) — `packages/core/test`
 - [x] OM-001..030 düzeltmelerini pinleyen regresyon testleri (71 test) — `npm test`
