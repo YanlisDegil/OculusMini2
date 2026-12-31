@@ -5,7 +5,7 @@ Bu liste gizlenmez; her madde ürün iddialarının sınırını çizer.
 ## Algılama ve doğruluk
 
 - Fiziksel mesafe **ölçülmez**. Konum yalnızca kadraj içinde anlatılır (sol/orta/sağ).
-- YOLO11n bu ortamda gerçek fotoğraflar üzerinde uçtan uca ölçülmedi: postprocess sentetik fixture'larla, kurulum betiği npm modelleriyle doğrulandı; GitHub release indirmesi sandbox ağ sınırı nedeniyle bu oturumda çalıştırılamadı. CI fetch adımı ve gerçek cihaz testi bekler.
+- YOLO11n bu ortamda gerçek fotoğraflar üzerinde uçtan uca ölçülmedi: postprocess sentetik fixture'larla doğrulandı ve model dosyası GitHub Actions CI koşusunda indirilip hash'i doğrulandı (31 Ara 2026). Gerçek fotoğraf/cihaz çıkarım ölçümü hâlâ bekler.
 - Yüz eşleştirme eşiği (0,6) kalibre edilmedi; FAR/FRR ölçümü yoktur. Skor olasılık değildir.
 - Sınıflandırma modeli kullanılmaz; kullanılmadığı için "görüntüde olası sınıf" akışı da yoktur.
 

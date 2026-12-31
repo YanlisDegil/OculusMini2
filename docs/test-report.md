@@ -22,7 +22,7 @@ API (auth, CRUD, şifreleme, köprü, bulut kapısı, hız sınırı), web stati
 | Gizli değer taraması | `node scripts/check-secrets.mjs` | Temiz |
 | Kasa ölçü tutarlılığı | `node scripts/check-dims.mjs` | Tutarlı (nominal) |
 | Sentetik benchmark | `node scripts/benchmark.mjs` | tracker 5×600 kare ~9 ms; postprocess ~8 ms; scheduler maxConcurrent=1 |
-| Model getirme | `node scripts/fetch-models.mjs` | 10/11 dosya indirildi + hash doğrulandı; `yolo11n.onnx` bu ortamda indirilemedi (sandbox ağ sınırı: GitHub release yönlendirmesi izinli host listesinde yok) |
+| Model getirme | `node scripts/fetch-models.mjs` | Sandbox'ta 10/11 dosya indirildi + hash doğrulandı; `yolo11n.onnx` bu ortamda indirilemedi (ağ sınırı). **GitHub Actions CI koşusunda (31 Ara 2026, main) tüm dosyalar indirildi ve hash'ler doğrulandı — yeşil.** |
 
 ## Canlı duman testi (yerel önizleme sunucusu)
 
