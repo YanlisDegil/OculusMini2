@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "status": "nominal — datasheet ve fiziksel baskı ile doğrulanacak (OM-024)",
+  "source": "V1 OpenSCAD değerleri (50.5 x 69 x 18.2) tek kaynak olarak alındı; V1 README'deki 48 x 66 x 17.5 eski değerdir ve kullanılmaz.",
+  "body": { "widthMm": 50.5, "heightMm": 69.0, "depthMm": 18.2, "toleranceMm": 0.4 },
+  "shell": { "frontWallMm": 2.0, "backWallMm": 2.0, "sideWallMm": 1.8 },
+  "battery": { "widthMm": 38.0, "heightMm": 52.0, "thicknessMm": 6.5, "note": "3.7V Li-Po poşet hücre; gerçek hücre ölçüsü seçilince güncellenecek" },
+  "camera": { "module": "XIAO ESP32-S3 Sense dahili kamera (OV2640)", "apertureMm": 4.2, "note": "Lens merkezi ve FOV gerçek kartla doğrulanacak" },
+  "speaker": { "diameterMm": 15.0, "depthMm": 4.0, "note": "Parça numarası BOM'da; doğrulanmadı" },
+  "button": { "diameterMm": 6.0, "note": "Dokunsal düğme; konumu pim tanımına bağlı" },
+  "usbC": { "widthMm": 8.4, "heightMm": 2.6, "note": "XIAO kartındaki USB-C; kart yerleşimi doğrulanacak" }
+}

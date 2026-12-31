@@ -1,0 +1,28 @@
+# Görev Listesi ve Durum (§178)
+
+Her iş; değişen dosyalar, test ve kalan risk ile kapanır. "UI bitti" yerine çalışan senaryo yazılır.
+
+## Tamamlandı (kod + test kanıtlı)
+
+- [x] Ortak çekirdek: detection/tracker/scheduler/memory/intent/face/consent/pairing/cloudgate/crypto/config/errors (§119) — `packages/core/test`
+- [x] OM-001..030 düzeltmelerini pinleyen regresyon testleri (71 test) — `npm test`
+- [x] Yerel API /v1: loopback+token, şifreli SQLite, köprü biletleri, kapılı bulut ucu — `services/api/test`
+- [x] PWA istemcisi 9 bölüm, erişilebilirlik tabanı, simülasyon/YOLO adaptörleri, IndexedDB hafıza, şifreli profiller — canlı önizlemede açıldı
+- [x] Model getirme (hash'li) + gizli taraması + ölçü tutarlılığı betikleri — çalıştırıldı
+- [x] Dokümantasyon: PRD, ADR 0001-0006, tehdit modeli, gizlilik, model kartları, geçiş, sınırlamalar
+
+## Bekliyor (engellenen / doğrulama gerekli)
+
+- [ ] YOLO11n ucuzdan uca çıkarımı (CI fetch + gerçek fotoğraf) — `scripts/fetch-models.mjs` CI'da
+- [ ] Gerçek telefon kamera/BLE ölçümleri (§144-154) — cihaz yok
+- [ ] ESP32 firmware derleme + pin kalibrasyonu (§131-133) — donanım yok
+- [ ] Kasa STL üretimi + mesh doğrulama + baskı denemesi (§138) — üretim araçları yok
+- [ ] Android debug APK derleme + cihaz kurulumu (§164/166) — CI/cihaz
+- [ ] Yüz eşiği FAR/FRR kalibrasyonu (§158) — etiketli veri seti gerekli
+- [ ] TalkBack/VoiceOver kullanıcı testleri (§165) — cihaz + profil katılımcıları
+
+## Sıradaki somut adım
+
+1. CI'da `fetch-models` + testlerin yeşil olduğunu doğrulayın (ilk workflow koşusu).
+2. GitHub Pages'e ilk dağıtımı yapıp canlı adreste kamera akışını deneyin.
+3. Referans telefon seçip `docs/performance.md` prosedürünü doldurun.

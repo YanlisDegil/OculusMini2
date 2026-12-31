@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Birim + API testleri
+        run: npm test
+      - name: Model dosyalarını indir ve hash doğrula
+        run: node scripts/fetch-models.mjs
+      - name: Model kontrolü
+        run: node scripts/fetch-models.mjs --check
+      - name: Gizli değer taraması (release kapısı)
+        run: node scripts/check-secrets.mjs
+      - name: Kasa ölçü tutarlılığı
+        run: node scripts/check-dims.mjs
+      - name: Sentetik benchmark (duman testi)
+        run: node scripts/benchmark.mjs

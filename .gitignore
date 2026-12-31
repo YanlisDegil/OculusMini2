@@ -1,0 +1,33 @@
+# Bağımlılıklar ve çalışma dosyaları
+node_modules/
+*.log
+
+# İndirilen model dosyaları (scripts/fetch-models.mjs ile sabit hash'li indirilir, git'e girmez)
+apps/web/vendor/
+
+# Yerel API veritabanı ve anahtarlar — asla commit edilmez
+*.db
+*.db-*
+services/api/data/
+.env
+.env.*
+!.env.example
+
+# Kişisel veriler
+*.sqlite
+*.sqlite3
+
+# Editör / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# PlatformIO / firmware build
+firmware/esp32/.pio/
+firmware/esp32/build/
+
+# Android üretim çıktıları (CI'da üretilir)
+www/
+android/
+capacitor.config.json

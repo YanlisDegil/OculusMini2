@@ -1,0 +1,42 @@
+# Test Raporu (§155-166, §173)
+
+**Koşu tarihi:** 31 Aralık 2026 · **Ortam:** sandbox (Node v22.22.3, Linux) · **Komut:** `npm test`
+
+## Sonuç özeti
+
+```
+# tests 71
+# pass 71
+# fail 0
+```
+
+71 testin dağılımı: çekirdek domain (tracker, detection, yolo postprocess, scheduler,
+memory, intent, face+consent, pairing+cloudgate, config/errors/crypto, labels),
+API (auth, CRUD, şifreleme, köprü, bulut kapısı, hız sınırı), web statik denetimleri
+(XSS yok, manifest, erişilebilirlik tabanı).
+
+## Betik kapıları
+
+| Kontrol | Komut | Sonuç |
+|---|---|---|
+| Gizli değer taraması | `node scripts/check-secrets.mjs` | Temiz |
+| Kasa ölçü tutarlılığı | `node scripts/check-dims.mjs` | Tutarlı (nominal) |
+| Sentetik benchmark | `node scripts/benchmark.mjs` | tracker 5×600 kare ~9 ms; postprocess ~8 ms; scheduler maxConcurrent=1 |
+| Model getirme | `node scripts/fetch-models.mjs` | 10/11 dosya indirildi + hash doğrulandı; `yolo11n.onnx` bu ortamda indirilemedi (sandbox ağ sınırı: GitHub release yönlendirmesi izinli host listesinde yok) |
+
+## Canlı duman testi (yerel önizleme sunucusu)
+
+- `GET /` → 200 (sayfa, importmap doğru tanımlı)
+- `GET /v1/health`, `/v1/status` → 200
+- Statik dosyalar (app.js, çekirdek, vendor modelleri, ikonlar, sw.js) → 200
+- API: hafıza kaydı yazıldı → asistan sorgusu doğru niyet + Türkçe yanıt + "şu anda orada olduğu anlamına gelmez" uyarısıyla cevap verdi.
+
+## Doğrulanmadı (bilerek işaretli — §009)
+
+- [ ] YOLO11n çıkarımı gerçek fotoğrafta (model dosyası ortamda yok; CI fetch adımı bekler)
+- [ ] Gerçek telefon kamerası, BLE, ESP32 firmware, pil/ısı, 3B baskı
+- [ ] TalkBack/VoiceOver ve kullanıcı testleri
+- [ ] Android APK derlemesi ve cihaz kurulumu
+- [ ] Yüz eşiği FAR/FRR kalibrasyonu
+
+Bu liste boşaltılmadan ürün "fiziksel olarak doğrulandı" diye sunulamaz.
