@@ -45,7 +45,7 @@ export function nms(detections, iouThreshold = 0.45) {
  * @returns {Array<{label:string, score:number, bbox:{x,y,w,h}}>} normalize koordinatlı ham algılamalar
  */
 export function yoloOutputToDetections(data, opts) {
-  const { dims, srcW, srcH, confThreshold = 0.45, iouThreshold = 0.45, maxDetections = 20 } = opts;
+  const { dims, srcW, srcH, confThreshold = 0.25, iouThreshold = 0.45, maxDetections = 20 } = opts;
   if (!data || !dims || dims.length !== 3) throw new TypeError('çıktı biçimi [1,C,N] olmalı');
   const lb = letterboxParams(srcW, srcH, 640);
   const transposed = dims[1] < dims[2] ? false : dims[2] === 84;

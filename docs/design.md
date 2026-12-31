@@ -16,7 +16,7 @@ sabitleriyle test altında kilitlidir (`packages/core/test/web-static.test.js`).
 | `app.js` | `072067b834e88d897f10d9a14abeaaadb1fb68bc1f309d41cb7b4407fe141eaa` |
 | `icon.svg` | `75f10c5d4ba5cc7564bfec175bc827abaf0c524756a4a682c660de77f9354079` |
 
-## Üst katman — `apps/web/v2-enhance.js` (sürüm 2.0.0-enhance.1)
+## Üst katman — `apps/web/v2-enhance.js` (sürüm 2.0.0-enhance.2)
 
 Kabuğa dokunmadan, DOM üzerinden çalışan katman:
 
@@ -33,21 +33,29 @@ Kabuğa dokunmadan, DOM üzerinden çalışan katman:
 4. **APK↓ bağlantısı** V2 deposunun releases sayfasına yönlendirilir.
 5. **Durum kartı:** Gizlilik ekranına yerel model (vendor) mevcudiyetini
    dürüstçe gösteren kart ekler.
+6. **Yerel YOLO algılama (v2):** Vendor'daki YOLO11n + ORT ile kutulu
+   algılama; güven eşiği çekirdek config'den gelir (**0,25** — 0,45'ten
+   düşürüldü). Kutular katmana ait `#om2Overlay` canvas'ına çizilir; V1
+   canvas'ı yerel modda gizlenir. Tracker streak'i ≥2 olan nesneler V1
+   deposuna kaydedilir (Nesneler ekranı + yerel beyin görür). "Şimdi Tara"
+   yerel modda katmana gider. Ölçülen hız kartta gösterilir.
+7. **MobileNet kutusuz etiketi (v2):** YOLO kutu bulamazsa alpha 1.0
+   MobileNet (1000 ImageNet sınıfı) üst etiketi Türkçe kısa karşılığıyla
+   **kutussuz** bildirir (sınıflandırıcıya sahte kutu üretilmez, OM-010).
 
 ## Birebir olmayan, V2'de korunan dosyalar
 
 - `manifest.json` — V2'nin PNG ikon setine sahip sürümü korundu (V1'deki tek
   `icon.svg`'li sürüm yerine). Görsel fark üretmez; kurulum ikonu için gerekli.
-- `sw.js` — V2 servis işçisi (kabuk sürüm v5); `./icon.svg` kabuk listesine
-  eklendi. V1 `app.js`'i `./sw.js` kaydettiği için uyumludur.
+- `sw.js` — V2 servis işçisi (kabuk sürüm v6; `./v2-enhance.js` kabukta).
 - `src/adapters.js`, `packages/core/`, `services/api/` — V2 çekirdeği; üst
-  katman `routeIntent`/`ObjectMemory`/`scrubFakePrecision`ı buradan kullanır.
+  katman bunları kullanır.
 
 ## Bilinen gerilemeler (birebir kopyanın sonucu — bilinçli kabul edildi)
 
 | Sorun | Durum |
 |---|---|
-| Modeller CDN'den yükleniyor (çevrimdışı kilit yok) | Katman vendor mevcudiyetini gösterir; algılama bağlantısı sıradaki adım |
+| Modeller CDN'den yükleniyor (çevrimdışı kilit yok) | Yerel YOLO (vendor) eklendi; V1'in CDN akışı kabukta duruyor, yerel mod karttan açılır |
 | `innerHTML` ile liste üretimi (OM-005) | Dinamik düğüm sanitizasyonu eklendi; kabuk içi kullanımlar duruyor |
 | Gemini anahtar alanı tarayıcıda (OM-003) | Hafıza soruları artık yerel beyinde; alan hâlâ V1 kabuğunda |
 | APK↓ düğmesi V1 release'ine işaret ediyordu | **Düzeltildi:** V2 releases sayfasına yönlendirildi |

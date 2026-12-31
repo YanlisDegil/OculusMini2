@@ -112,7 +112,7 @@ export class YoloDetector {
     });
     this.available = true;
   }
-  async detect(frame, confThreshold = 0.45) {
+  async detect(frame, confThreshold = 0.25) {
     const srcW = frame.videoWidth || frame.naturalWidth || frame.width;
     const srcH = frame.videoHeight || frame.naturalHeight || frame.height;
     if (!srcW || !srcH || !this.session) return [];

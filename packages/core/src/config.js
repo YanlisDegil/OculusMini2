@@ -19,7 +19,7 @@ export const CONFIG_BOUNDS = Object.freeze({
 /** Üretim varsayılanları — mahremiyet koruyucu (bulut kapalı, yüz kapalı değil ama örnek sayısı 3). */
 export const DEFAULT_CONFIG = Object.freeze({
   scanIntervalMs: 700,
-  confidenceThreshold: 0.45,
+  confidenceThreshold: 0.25,
   maxDetections: 20,
   frameWidth: 640,
   retentionDays: 90,
