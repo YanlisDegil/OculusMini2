@@ -1,5 +1,12 @@
 # Test Raporu
 
+## 2026-12-31 (güncelleme 7) — Katman v6: STT köprüsü, adaptif tarama, kare kaydetme
+
+- V1 `askQuestion` sarıldı: mikrofonla sorulan sorular da önce yerel beyinden geçiyor (yanıtlanamazsa V1 akışı); eller-serbest dinleme döngüsü korunuyor.
+- Adaptif tarama: kare süresi EWMA ile ölçülür; profil aralığının çok üstündeyse aralık uzatılır (en çok 2,5 sn), rahatsa kısaltılır; durum satırı gösterir.
+- Kare kaydetme: düğmeyle son kare kartta önizlenir ve indirilebilir (yalnızca açık eylem; oturumda kalır).
+- Open-vocab npm yoklaması (31 Ara): `@ultralytics/yolo` dışında doğrulanabilir web ağırlığı taşıyan paket bulunamadı; adaylar RKNN/Uygulama-içi biçimlerinde. Bu yüzden uygulama ertelendi (bkz. open-vocab değerlendirmesi).
+
 ## 2026-12-31 (güncelleme 6) — Katman v5: duyurular, günlük, eşik kaydırıcısı, tema
 
 - Onaylanan nesneler artık duyuruluyor (balon + isteğe bağlı ses; karttan kapatılabilir) ve tanılama günlüğüne yazılıyor.
