@@ -71,7 +71,7 @@ test('web: üst katman v4 — enhance çekirdeğe bağlı, sunucu köprüsü ve 
   assert.match(enhance, /YoloDetector/, 'yerel YOLO algılama bağlı olmalı');
   assert.match(enhance, /om2Overlay/, 'yerel kutu canvası olmalı');
   assert.match(enhance, /btnManualScan/, 'yerel Tara yakalaması olmalı');
-  assert.match(enhance, /2\.0\.0-enhance\.6/, 'katman sürümü v6 olmalı');
+  assert.match(enhance, /2\.0\.0-enhance\.7/, 'katman sürümü v7 olmalı');
   assert.match(enhance, /DEFAULT_CONFIG\.confidenceThreshold/, 'eşik tek kaynaktan (config 0,25) gelmeli');
   assert.match(enhance, /om2_gemini_key/, 'anahtar oturum belleğinde tutulmalı');
   assert.match(enhance, /anikolye_settings_v1/, 'V1 ayar anahtarı bilinmeli');
@@ -96,6 +96,7 @@ test('web: üst katman v4 — enhance çekirdeğe bağlı, sunucu köprüsü ve 
   assert.match(enhance, /adaptInterval/, 'adaptif aralık işlevi olmalı');
   assert.match(enhance, /om2CapBtn/, 'kare kaydetme düğmesi olmalı');
   assert.match(enhance, /captureFrameDataUrl/, 'kare yakalama yardımcısı olmalı');
+  assert.match(enhance, /captureAnnotatedFrame/, 'kutulu kare yakalama olmalı');
 });
 
 test('web: V1 ekran düzeni — 5 ekran + alt gezinme (Kamera/Asistan/Nesneler/Kişiler/Gizlilik)', () => {

@@ -58,6 +58,9 @@ styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
     aşarsa aralık otomatik uzar/kısalır (450 ms–2,5 sn); durum satırı gösterir.
 21. **Kare kaydetme (v6):** düğmeyle son kare önizlenir/indirilir; kare
     yalnızca açık eylemle alınır, oturum dışında saklanmaz.
+22. **Kutulu kare (v7):** indirilen kareye güncel algılama kutuları ile
+    Türkçe etiket ve güven yüzdesi yakılır (`captureAnnotatedFrame`).
+    Yakma yalnızca yerel indirme içindir; sunucuya giden kare kutusuzdur.
 
 ## Bilinen gerilemeler / sınırlar
 
@@ -74,7 +77,7 @@ styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
 ## Birebir olmayan, V2'de korunan dosyalar
 
 - `manifest.json` — V2 PNG ikon seti. Görsel fark üretmez.
-- `sw.js` — V2 servis işçisi (kabuk sürüm v8).
+- `sw.js` — V2 servis işçisi (kabuk sürüm v11).
 - `src/adapters.js`, `packages/core/`, `services/api/` — V2 çekirdeği + API.
 
 ## Not
