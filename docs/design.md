@@ -83,6 +83,13 @@ styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
     bastırma ve kareye kutu yakma artık çekirdeğin normalize `{x,y,w,h}`
     kutularını kullanır (önceki dizi varsayımı bastırmayı sessizce devre
     dışı bırakıyordu; kare yakma kutusuz kaydediyordu).
+29. **Oran kontrolü + model + kadans + ses + günlük (v14):** sınıf bazlı
+    en-boy oranı akıl kontrolü (`aspectPlausible`, kare oranıyla düzeltilir);
+    model seçimi kartta, varsayılan hızlı YOLO11n, YOLO11s dosyası yoksa
+    11n'e düşülür; tarama 5 ms tabanla başlar (gerçek kadans durum
+    satırında ölçülerek gösterilir, ısınmada aralık 2,5 sn'ye uzayabilir);
+    TTS en iyi Türkçe sesi seçip cümle cümle okur; tanılama günlüğü
+    `.txt` indirilebilir.
 
 ## Bilinen gerilemeler / sınırlar
 
@@ -99,7 +106,7 @@ styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
 ## Birebir olmayan, V2'de korunan dosyalar
 
 - `manifest.json` — V2 PNG ikon seti. Görsel fark üretmez.
-- `sw.js` — V2 servis işçisi (kabuk sürüm v17).
+- `sw.js` — V2 servis işçisi (kabuk sürüm v18).
 - `src/adapters.js`, `packages/core/`, `services/api/` — V2 çekirdeği + API.
 
 ## Not

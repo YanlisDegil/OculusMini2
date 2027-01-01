@@ -1,5 +1,5 @@
 /**
- * Oculus Mini 2 — Üst Katman (v2-enhance.13)
+ * Oculus Mini 2 — Üst Katman (v2-enhance.14)
  *
  * V1 kabuğu (görünüm birebir; `app.js` innerHTML + CDN noktaları
  * güvenlik için düzeltildi — bkz. docs/design.md) değiştirilmeden
@@ -31,12 +31,15 @@
  * v13: algoritma — tracker'da puan-ağırlıklı etiket oylaması + EWMA güven;
  * kutu biçimi düzeltmeleri (çakışma bastırma ve kareye kutu yakma artık
  * normalize {x,y,w,h} kutularıyla gerçekten çalışıyor).
+ * v14: en-boy oranı akıl kontrolü; model seçimi (varsayılan hızlı 11n);
+ * tarama 5 ms tabanla başlar (kadans ölçülür); en iyi Türkçe ses +
+ * cümleli okuma; tanılama günlüğü indirme.
  */
 
-import { ObjectMemory, routeIntent, scrubFakePrecision, extractSettingsSecret, DEFAULT_CONFIG, Tracker, toTurkishLabel, formatObjectPosition, iou } from '../packages/core/src/index.js';
+import { ObjectMemory, routeIntent, scrubFakePrecision, extractSettingsSecret, DEFAULT_CONFIG, Tracker, toTurkishLabel, formatObjectPosition, iou, aspectPlausible } from '../packages/core/src/index.js';
 import { YoloDetector } from './src/adapters.js';
 
-const LAYER_VERSION = '2.0.0-enhance.13';
+const LAYER_VERSION = '2.0.0-enhance.14';
 const V1_OBJECTS_KEY = 'anikolye_objects_v1'; // V1 app.js LS_KEYS.OBJECTS
 const V2_RELEASES_URL = 'https://github.com/YanlisDegil/OculusMini2/releases';
 const BASE_CONF = DEFAULT_CONFIG.confidenceThreshold; // 0,25
@@ -162,15 +165,49 @@ function speechRate() {
   return 1;
 }
 
+/** Kurulu sesler arasından en iyi Türkçe sesi seçer (v14 ses iyileştirmesi). */
+function pickTurkishVoice(synth) {
+  let voices = [];
+  try { voices = synth.getVoices() || []; } catch { voices = []; }
+  const tr = voices.filter((v) => v.lang && v.lang.toLowerCase().replace('_', '-').startsWith('tr'));
+  if (tr.length === 0) return null;
+  const prefs = ['emel', 'filiz', 'türkçe', 'turkish', 'google'];
+  for (const p of prefs) {
+    const hit = tr.find((v) => v.name.toLocaleLowerCase('tr-TR').includes(p));
+    if (hit) return hit;
+  }
+  return tr[0];
+}
+
 function speakTr(text) {
   try {
     const synth = window.speechSynthesis;
     if (!synth || !('SpeechSynthesisUtterance' in window)) return;
     synth.cancel();
-    const utter = new SpeechSynthesisUtterance(String(text).slice(0, 400));
-    utter.lang = 'tr-TR';
-    utter.rate = speechRate();
-    synth.speak(utter);
+    const voice = pickTurkishVoice(synth);
+    // Uzun metinler cümle sınırlarında parçalanır; motor takılmadan okur (v14)
+    const full = String(text).slice(0, 400);
+    const sentences = full.match(/[^.!?…]+(?:[.!?…]+|$)/g) || [full];
+    const chunks = [];
+    let cur = '';
+    for (const s of sentences) {
+      const t = s.trim();
+      if (!t) continue;
+      if ((`${cur} ${t}`).trim().length > 180) {
+        if (cur) chunks.push(cur);
+        cur = t;
+      } else {
+        cur = `${cur} ${t}`.trim();
+      }
+    }
+    if (cur) chunks.push(cur);
+    for (const chunk of chunks) {
+      const utter = new SpeechSynthesisUtterance(chunk);
+      utter.lang = 'tr-TR';
+      if (voice) utter.voice = voice;
+      utter.rate = speechRate();
+      synth.speak(utter);
+    }
   } catch {
     /* konuşma desteklenmezse sessiz geç */
   }
@@ -769,21 +806,31 @@ function effectiveScanMs() {
   return localState.adaptiveMs ?? getProfile().scanMs;
 }
 
-/** Ölçülen kare süresine göre tarama aralığını uyarlar (takılmayı azaltır). */
+// Tarama aralığı tabanı (v14 — kullanıcı isteği): tarama en düşük aralıkla başlar;
+// gerçek kadansı çıkarım süresi belirler, aralık yalnızca yavaşlamada uzar.
+const SCAN_FLOOR_MS = 5;
+const SCAN_CEIL_MS = 2500;
+
+/** Ölçülen kare süresine göre tarama aralığını uyarlar (takılmayı ve ısınmayı azaltır). */
 function adaptInterval() {
   if (!localState.on || localState.detectEwma == null) return;
   const base = getProfile().scanMs;
   const now = Date.now();
   if (now - (localState.adaptAt || 0) < 4000) return;
   const ewma = localState.detectEwma;
-  let next = localState.adaptiveMs ?? base;
+  let next = localState.adaptiveMs ?? SCAN_FLOOR_MS;
   let changed = false;
-  if (ewma > base * 1.6 && next < 2500) {
-    next = Math.min(2500, Math.max(next * 1.25, ewma * 1.2));
+  if (ewma > base * 1.6 && next < SCAN_CEIL_MS) {
+    // Isınma/yavaşlık koruması: aralığı uzat (2,5 sn tavan)
+    next = Math.min(SCAN_CEIL_MS, Math.max(next * 1.25, ewma * 1.2));
     changed = true;
-  } else if (ewma < base * 0.8 && next > base) {
-    next = Math.max(base, next * 0.85);
-    changed = true;
+  } else if (ewma < base * 0.8) {
+    // Hızlı: tabana (5 ms) doğru kısalt; profil aralığının altına inilebilir
+    const shrunk = Math.max(SCAN_FLOOR_MS, Math.floor(next * 0.7));
+    if (shrunk !== next) {
+      next = shrunk;
+      changed = true;
+    }
   }
   if (changed) {
     localState.adaptiveMs = Math.round(next);
@@ -792,6 +839,15 @@ function adaptInterval() {
     setLocalStatus(localStatusLine());
     logEvent('adaptif', `tarama aralığı ${localState.adaptiveMs} ms`);
   }
+}
+
+/** Son kareler arası ölçülen gerçek kadans (ms); yetersiz veride null. */
+function measuredPeriodMs() {
+  const ts = localState.tickTimes;
+  if (!Array.isArray(ts) || ts.length < 2) return null;
+  const span = ts[ts.length - 1] - ts[0];
+  const period = Math.round(span / (ts.length - 1));
+  return Number.isFinite(period) && period > 0 ? period : null;
 }
 
 function formatCapturedAt(date) {
@@ -1025,7 +1081,12 @@ async function tickOnce() {
     localState.detectEwma = localState.detectEwma == null
       ? detectMs
       : (localState.detectEwma * 0.7 + detectMs * 0.3);
-    const { tracks } = localState.tracker.update(suppressOverlaps(dets));
+    // En-boy oranı akıl kontrolü (v14): şeklen imkânsız etiketi ele
+    const frameAspect = (el.videoWidth && el.videoHeight)
+      ? el.videoWidth / el.videoHeight
+      : (el.naturalWidth && el.naturalHeight ? el.naturalWidth / el.naturalHeight : 1);
+    const plausible = dets.filter((d) => aspectPlausible(d.label, d.bbox, frameAspect));
+    const { tracks } = localState.tracker.update(suppressOverlaps(plausible));
     localState.lastTracks = tracks;
     drawTracks(tracks, el);
     const freshLabels = recordConfirmed(tracks);
@@ -1065,12 +1126,27 @@ async function tickOnce() {
 async function ensureDetector() {
   if (localState.detector) return true;
   setLocalStatus('Yerel YOLO yükleniyor…');
+  // Model tercihi (v14): varsayılan hızlı YOLO11n; YOLO11s seçilirse önce o denenir
+  let wantSmall = false;
+  try { wantSmall = localStorage.getItem('om2_model') === 's'; } catch { /* varsayılan hızlı */ }
   try {
-    const det = new YoloDetector();
+    const det = new YoloDetector(wantSmall ? 'yolo11s.onnx' : 'yolo11n.onnx');
     await det.init();
     localState.detector = det;
+    if (wantSmall) logEvent('yolo', 'YOLO11s kullanıldı (daha doğru, daha yavaş)');
     return true;
   } catch {
+    if (wantSmall) {
+      try {
+        const det = new YoloDetector('yolo11n.onnx');
+        await det.init();
+        localState.detector = det;
+        logEvent('yolo', 'YOLO11s bulunamadı; varsayılan hızlı modele (11n) düşüldü');
+        return true;
+      } catch {
+        /* aşağıdaki genel hata mesajına düş */
+      }
+    }
     setLocalStatus('Yerel YOLO bulunamadı (vendor eksik) — V1 algılama aktif. Canlı sürümde model hazır gelir.');
     logEvent('hata', 'yerel YOLO modeli yüklenemedi');
     return false;
@@ -1099,10 +1175,14 @@ function localStatusLine() {
   let adaptiveNote = '';
   if (localState.adaptiveMs && localState.adaptiveMs !== profile.scanMs) {
     const adaptivePct = Math.round(((localState.adaptiveMs / profile.scanMs) - 1) * 100);
-    adaptiveNote = adaptivePct > 0 ? ` (adaptif +%${adaptivePct})` : ' (adaptif)';
+    if (adaptivePct > 0) adaptiveNote = ` (adaptif +%${adaptivePct})`;
+    else if (adaptivePct <= -10) adaptiveNote = ` (adaptif %${adaptivePct})`;
+    else adaptiveNote = ' (adaptif)';
   }
+  const period = measuredPeriodMs();
+  const cadence = period ? ` · ölçülen kadans ~${period} ms` : ' (hız ölçülüyor)';
   return localState.on
-    ? `Yerel YOLO açık · profil: ${profile.name} · güven eşiği ${confTr()} · tarama aralığı ${effectiveScanMs()} ms${adaptiveNote} (hız ölçülüyor)`
+    ? `Yerel YOLO açık · profil: ${profile.name} · güven eşiği ${confTr()} · tarama aralığı ${effectiveScanMs()} ms${adaptiveNote}${cadence}`
     : `Yerel YOLO kapalı · güven eşiği ${confTr()} (V1 algılama aktif)`;
 }
 
@@ -1124,6 +1204,9 @@ async function setLocalEnabled(on) {
     }
     if (v1Canvas) v1Canvas.style.visibility = 'hidden';
     ensureOverlay(frameEl());
+    // Tarama en düşük aralıkla başlar (v14); yavaşsa adaptInterval uzatır
+    localState.adaptiveMs = SCAN_FLOOR_MS;
+    localState.adaptAt = 0;
     restartLocalTimer();
     setLocalStatus(localStatusLine());
     logEvent('yolo', 'yerel algılama açıldı');
@@ -1311,6 +1394,31 @@ async function injectStatusCard() {
   }
   profileSelect.value = getProfile().key;
   card.appendChild(labeledField('Tarama profili (yerel YOLO)', profileSelect));
+
+  // Model seçimi (v14): varsayılan hızlı YOLO11n; 11s dosyası yoksa 11n'e düşülür
+  const modelSelect = document.createElement('select');
+  modelSelect.id = 'om2ModelSelect';
+  const modelOpt = (value, text) => {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = text;
+    return opt;
+  };
+  modelSelect.append(
+    modelOpt('n', 'Hızlı — YOLO11n (varsayılan)'),
+    modelOpt('s', 'Dengeli — YOLO11s (varsa)'),
+  );
+  try { modelSelect.value = localStorage.getItem('om2_model') === 's' ? 's' : 'n'; } catch { modelSelect.value = 'n'; }
+  modelSelect.addEventListener('change', async () => {
+    try { localStorage.setItem('om2_model', modelSelect.value); } catch { /* tercih kaydedilemezse sorun değil */ }
+    localState.detector = null; // yeni modelle yeniden yükle
+    if (localState.on) {
+      setLocalEnabled(false);
+      await setLocalEnabled(true);
+    }
+    logEvent('yolo', `model tercihi: ${modelSelect.value === 's' ? 'YOLO11s' : 'YOLO11n'}`);
+  });
+  card.appendChild(labeledField('Algılama modeli (yerel)', modelSelect));
 
   // Güven eşiği kaydırıcısı (profil üstü geçersiz kılma)
   const confRange = document.createElement('input');
@@ -1519,6 +1627,35 @@ async function injectStatusCard() {
   card.appendChild(diagList);
   localState.diagEl = diagList;
   renderDiag();
+
+  // Tanılama günlüğünü indirme (v14; sorun bildirimi için kanıt dosyası)
+  const diagBtn = document.createElement('button');
+  diagBtn.type = 'button';
+  diagBtn.className = 'big-action full-w';
+  diagBtn.id = 'om2DiagDownloadBtn';
+  diagBtn.textContent = 'Tanılama Günlüğünü İndir';
+  diagBtn.addEventListener('click', () => {
+    const head = [
+      'Oculus Mini 2 tanılama günlüğü',
+      `Katman sürümü: ${LAYER_VERSION}`,
+      `Dışa aktarım: ${new Date().toLocaleString('tr-TR')}`,
+      '',
+    ];
+    const body = diagLog.length > 0 ? [...diagLog] : ['(kayıtlı olay yok)'];
+    const blob = new Blob([[...head, ...body].join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    a.href = url;
+    a.download = `om2-tanilama-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    logEvent('tanilama', 'günlük indirildi');
+  });
+  card.appendChild(diagBtn);
 
   // PWA kurulum düğmesi (yalnızca tetiklenebilirse görünür)
   const installBtn = document.createElement('button');
