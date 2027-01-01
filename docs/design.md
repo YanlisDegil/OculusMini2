@@ -15,7 +15,7 @@ düzeltmeleri yapıldı; dosyalar hash sabitleriyle test altındadır
 | `app.js` | V1 ile aynı akış/görünüm; 5 `innerHTML` noktası DOM API'sine çevrildi (OM-005 kapandı), yüz modeli URL'si `./vendor/models` |
 | `icon.svg` | V1 ile **baytı baytına aynı** |
 
-Pinli hash'ler: index `e3482bb7…0ca4`, app `7766796d…7584e`,
+Pinli hash'ler: index `e3482bb7…0ca4`, app `e94afc9d…019f6`,
 styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
 
 ## Üst katman — `apps/web/v2-enhance.js` (sürüm 2.0.0-enhance.4)
@@ -61,6 +61,8 @@ styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
 22. **Kutulu kare (v7):** indirilen kareye güncel algılama kutuları ile
     Türkçe etiket ve güven yüzdesi yakılır (`captureAnnotatedFrame`).
     Yakma yalnızca yerel indirme içindir; sunucuya giden kare kutusuzdur.
+23. **STT dili (v8):** konuşma tanıma dili sabit `tr-TR` yerine cihaz
+    dili (`navigator.language`, yedek `tr-TR`); yanıt sesi Türkçe kalır.
 
 ## Bilinen gerilemeler / sınırlar
 
@@ -77,7 +79,7 @@ styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
 ## Birebir olmayan, V2'de korunan dosyalar
 
 - `manifest.json` — V2 PNG ikon seti. Görsel fark üretmez.
-- `sw.js` — V2 servis işçisi (kabuk sürüm v11).
+- `sw.js` — V2 servis işçisi (kabuk sürüm v12).
 - `src/adapters.js`, `packages/core/`, `services/api/` — V2 çekirdeği + API.
 
 ## Not

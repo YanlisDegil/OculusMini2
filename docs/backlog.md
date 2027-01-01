@@ -13,7 +13,8 @@ Her iş; değişen dosyalar, test ve kalan risk ile kapanır. "UI bitti" yerine 
 - [x] Katman v5: onaylanan nesne duyurusu, tanılama günlüğü, eşik kaydırıcısı, açık tema, PWA kurulum düğmesi, Safari OffscreenCanvas yedeği; sürüm 2.1.0
 - [x] Katman v6: STT soruları yerel beyne bağlandı (askQuestion sarmalama), adaptif tarama aralığı (ölçülen kare süresi), son kare kaydetme/önizleme/indirme
 - [x] Katman v7: kaydedilen kareye algılama kutuları + Türkçe etiket/güven yakma (yalnızca yerel indirme; bulut karesi kutusuz kalır)
-- [ ] Sonraki iyileştirme adayları: STT dilini cihaz diline bağlama, adaptif aralığı karta yüzde gösterme, köprü (telefon) karesinde yerel YOLO zamanlama ölçümü, kaydedilen karede zaman damgası yakma
+- [x] Katman v8: STT tanıma dili cihaz dilinde (kabuk `rec.lang = navigator.language || "tr-TR"`; yanıt sesi Türkçe)
+- [ ] Sonraki iyileştirme adayları: adaptif aralığı karta yüzde gösterme, köprü (telefon) karesinde yerel YOLO zamanlama ölçümü, kaydedilen karede zaman damgası yakma, onaylanan nesneleri metin olarak paylaşma
 - [ ] Open-vocab uygulama: ağırlık pinleri sandbox dışı doğrulanıp CI'da yeşil olduktan sonra adapter + karttan açma
 - [ ] YOLO11s model seçeneği (pinli ağırlık doğrulaması sonrası)
 

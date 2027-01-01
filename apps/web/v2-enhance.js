@@ -1,5 +1,5 @@
 /**
- * Oculus Mini 2 — Üst Katman (v2-enhance.7)
+ * Oculus Mini 2 — Üst Katman (v2-enhance.8)
  *
  * V1 kabuğu (görünüm birebir; `app.js` innerHTML + CDN noktaları
  * güvenlik için düzeltildi — bkz. docs/design.md) değiştirilmeden
@@ -21,12 +21,13 @@
  * sarmalama), ölçülen kare süresine göre adaptif tarama aralığı,
  * son kareyi kaydetme/önizleme/indirme.
  * v7: kaydedilen kareye algılama kutuları + Türkçe etiket/güven yakma.
+ * v8: STT tanıma dili cihaz dilinden (`navigator.language`).
  */
 
 import { ObjectMemory, routeIntent, scrubFakePrecision, extractSettingsSecret, DEFAULT_CONFIG, Tracker, toTurkishLabel, formatObjectPosition } from '../packages/core/src/index.js';
 import { YoloDetector } from './src/adapters.js';
 
-const LAYER_VERSION = '2.0.0-enhance.7';
+const LAYER_VERSION = '2.0.0-enhance.8';
 const V1_OBJECTS_KEY = 'anikolye_objects_v1'; // V1 app.js LS_KEYS.OBJECTS
 const V2_RELEASES_URL = 'https://github.com/YanlisDegil/OculusMini2/releases';
 const BASE_CONF = DEFAULT_CONFIG.confidenceThreshold; // 0,25
