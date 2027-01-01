@@ -30,3 +30,11 @@ benchmark) gerektiği için bu turda koda bağlanmadı.
 COCO 80 sınıf + MobileNet 1000 sınıf kutusuz etiketi + eşanlamlı sözlük
 şu an çalışıyor; açık kelime hazinesi bunların üstüne yalnızca eksik
 sınıflar için eklenmeli.
+
+## npm yoklaması (31 Ara 2026)
+
+`registry.npmjs.org` araması (`yolo-world`, `yolov8-world`, `yolo11`):
+doğrulanabilir tek-dosya ONNX ağırlığı taşıyan web paketi bulunamadı.
+Listelenen adaylar RKNN (gömülü) ya da uygulama/çalışma zamanı paketleri.
+Bu yüzden pinli ağırlık yolu, GitHub release indirmesinin CI'da
+denenmesiyle açılacak; o zamana dek sınıf uydurma yapılmaz.

@@ -1,5 +1,5 @@
 /**
- * Oculus Mini 2 — Üst Katman (v2-enhance.5)
+ * Oculus Mini 2 — Üst Katman (v2-enhance.6)
  *
  * V1 kabuğu (görünüm birebir; `app.js` innerHTML + CDN noktaları
  * güvenlik için düzeltildi — bkz. docs/design.md) değiştirilmeden
@@ -15,15 +15,17 @@
  * v4: IP kamera kaynağında yerel YOLO, tarama profilleri, sunucu köprüsü
  *     (yerel API: soru + izinli kare etiketi), kadraj konumu anlatımı,
  *     konuşma hızı ayarı, ilk kullanım balonu, CDN yedeği.
- * v5: onaylanan nesne duyurusu (balon + ses), tanılama olay günlüğü,
- *     eşik kaydırıcısı (profil üstü geçersiz kılma), açık tema seçeneği,
- *     PWA "ana ekrana ekle" düğmesi.
+ * v5: onaylanan nesne duyurusu, tanılama olay günlüğü, eşik kaydırıcısı,
+ *     açık tema, PWA "ana ekrana ekle" düğmesi.
+ * v6: sesli (STT) soruların da yerel beyinden geçmesi (askQuestion
+ *     sarmalama), ölçülen kare süresine göre adaptif tarama aralığı,
+ *     son kareyi kaydetme/önizleme/indirme.
  */
 
 import { ObjectMemory, routeIntent, scrubFakePrecision, extractSettingsSecret, DEFAULT_CONFIG, Tracker, toTurkishLabel, formatObjectPosition } from '../packages/core/src/index.js';
 import { YoloDetector } from './src/adapters.js';
 
-const LAYER_VERSION = '2.0.0-enhance.5';
+const LAYER_VERSION = '2.0.0-enhance.6';
 const V1_OBJECTS_KEY = 'anikolye_objects_v1'; // V1 app.js LS_KEYS.OBJECTS
 const V2_RELEASES_URL = 'https://github.com/YanlisDegil/OculusMini2/releases';
 const BASE_CONF = DEFAULT_CONFIG.confidenceThreshold; // 0,25
@@ -394,20 +396,70 @@ async function askServerAssistant(question) {
   return apiPost('/v1/assistant/ask', { text: question });
 }
 
-async function cloudLabelFromServer() {
+/** Aktif kare kaynağından JPEG veri URL'si üretir (yalnızca açık eylemde çağrılır). */
+function captureFrameDataUrl(maxW = 640) {
   const el = frameEl();
-  if (!el) throw new Error('no_frame');
-  const srcW = el.videoWidth || el.naturalWidth || 640;
-  const srcH = el.videoHeight || el.naturalHeight || 480;
+  if (!el) return null;
+  const srcW = el.videoWidth || el.naturalWidth || 0;
+  const srcH = el.videoHeight || el.naturalHeight || 0;
+  if (!srcW || !srcH) return null;
+  const scale = Math.min(1, maxW / srcW);
   const canvas = document.createElement('canvas');
-  canvas.width = 640;
-  canvas.height = Math.max(1, Math.round(640 * (srcH / srcW)));
+  canvas.width = Math.max(1, Math.round(srcW * scale));
+  canvas.height = Math.max(1, Math.round(srcH * scale));
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('no_frame');
-  ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
-  const imageDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+  if (!ctx) return null;
+  try {
+    ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.82);
+  } catch {
+    return null;
+  }
+}
+
+async function cloudLabelFromServer() {
+  const imageDataUrl = captureFrameDataUrl(640);
+  if (!imageDataUrl) throw new Error('no_frame');
   // Kare yalnızca bu açık işlemle ve izin bayraklarıyla gönderilir (OM-001).
   return apiPost('/v1/cloud/analyze', { imageDataUrl, consentGranted: true, explicitAction: true });
+}
+
+// ---------------------------------------------------------------------------
+// 1d) Sesli soruları da yerel beyne bağla (V1 askQuestion sarmalama)
+// ---------------------------------------------------------------------------
+// V1'in mikrofon akışı askQuestion'u doğrudan çağırır; düğme yakalaması
+// bunu görmez. Sarmalama: önce yerel beyin dener, yanıtlarsa V1 akışı
+// hiç başlamaz; yanıtlayamazsa özgün işlev aynen çağrılır.
+
+function wrapAskQuestion() {
+  try {
+    const nativeAsk = window.askQuestion;
+    if (typeof nativeAsk !== 'function' || window.__om2AskWrapped) return;
+    window.__om2AskWrapped = true;
+    window.askQuestion = function om2WrappedAsk(question, phoneAiApproved = false) {
+      try {
+        const q = String(question || '').trim();
+        if (q && !phoneAiApproved && tryLocalAnswer(q)) {
+          // Eller-serbest modda dinlemeyi V1 akışındaki gibi sürdür
+          try {
+            if (typeof state !== 'undefined' && state && state.handsfree
+              && typeof startVoiceListening === 'function') {
+              startVoiceListening();
+            }
+          } catch {
+            /* dinleme sürdürülemezse sorun değil */
+          }
+          return undefined;
+        }
+      } catch {
+        /* yerel beyin hatası V1 akışını engellemesin */
+      }
+      return nativeAsk(question, phoneAiApproved);
+    };
+    logEvent('beyin', 'sesli sorular yerel beyne bağlandı');
+  } catch {
+    /* sarmalama başarısızsa V1 akışı aynen sürer */
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -578,6 +630,9 @@ const localState = {
   serverStatusEl: null,
   diagEl: null,
   installBtn: null,
+  detectEwma: null,
+  adaptiveMs: null,
+  adaptAt: 0,
 };
 
 // Tanılama olay günlüğü (yalnızca bu oturumda, son 12 olay)
@@ -609,6 +664,35 @@ function setServerStatus(text) {
 
 function fpsText() {
   return (localState.tickTimes.length / 5).toFixed(1).replace('.', ',');
+}
+
+function effectiveScanMs() {
+  return localState.adaptiveMs ?? getProfile().scanMs;
+}
+
+/** Ölçülen kare süresine göre tarama aralığını uyarlar (takılmayı azaltır). */
+function adaptInterval() {
+  if (!localState.on || localState.detectEwma == null) return;
+  const base = getProfile().scanMs;
+  const now = Date.now();
+  if (now - (localState.adaptAt || 0) < 4000) return;
+  const ewma = localState.detectEwma;
+  let next = localState.adaptiveMs ?? base;
+  let changed = false;
+  if (ewma > base * 1.6 && next < 2500) {
+    next = Math.min(2500, Math.max(next * 1.25, ewma * 1.2));
+    changed = true;
+  } else if (ewma < base * 0.8 && next > base) {
+    next = Math.max(base, next * 0.85);
+    changed = true;
+  }
+  if (changed) {
+    localState.adaptiveMs = Math.round(next);
+    localState.adaptAt = now;
+    restartLocalTimer();
+    setLocalStatus(localStatusLine());
+    logEvent('adaptif', `tarama aralığı ${localState.adaptiveMs} ms`);
+  }
 }
 
 function formatCapturedAt(date) {
@@ -782,7 +866,12 @@ async function tickOnce() {
   if (localState.busy) return localState.lastTracks;
   localState.busy = true;
   try {
+    const detectStart = performance.now();
     const dets = await localState.detector.detect(el, effectiveConf());
+    const detectMs = performance.now() - detectStart;
+    localState.detectEwma = localState.detectEwma == null
+      ? detectMs
+      : (localState.detectEwma * 0.7 + detectMs * 0.3);
     const { tracks } = localState.tracker.update(dets);
     localState.lastTracks = tracks;
     drawTracks(tracks, el);
@@ -796,6 +885,7 @@ async function tickOnce() {
         if (voicePrefEnabled()) speakTr(text);
       }
     }
+    adaptInterval();
     const now = Date.now();
     localState.tickTimes.push(now);
     localState.tickTimes = localState.tickTimes.filter((t) => now - t < 5000);
@@ -847,14 +937,15 @@ function restartLocalTimer() {
     localState.timer = null;
   }
   if (localState.on) {
-    localState.timer = setInterval(() => { tickOnce().catch(() => {}); }, getProfile().scanMs);
+    localState.timer = setInterval(() => { tickOnce().catch(() => {}); }, effectiveScanMs());
   }
 }
 
 function localStatusLine() {
   const profile = getProfile();
+  const adaptiveNote = localState.adaptiveMs && localState.adaptiveMs !== profile.scanMs ? ' (adaptif)' : '';
   return localState.on
-    ? `Yerel YOLO açık · profil: ${profile.name} · güven eşiği ${confTr()} · tarama aralığı ${profile.scanMs} ms (hız ölçülüyor)`
+    ? `Yerel YOLO açık · profil: ${profile.name} · güven eşiği ${confTr()} · tarama aralığı ${effectiveScanMs()} ms${adaptiveNote} (hız ölçülüyor)`
     : `Yerel YOLO kapalı · güven eşiği ${confTr()} (V1 algılama aktif)`;
 }
 
@@ -1223,6 +1314,36 @@ async function injectStatusCard() {
   card.appendChild(serverStatus);
   localState.serverStatusEl = serverStatus;
 
+  // Son kareyi kaydetme (yalnızca açık eylemle; önizleme bu oturumda)
+  const capBtn = document.createElement('button');
+  capBtn.type = 'button';
+  capBtn.className = 'big-action primary full-w';
+  capBtn.id = 'om2CapBtn';
+  capBtn.textContent = 'Son Kareyi Kaydet';
+  const frameImg = document.createElement('img');
+  frameImg.id = 'om2FramePreview';
+  frameImg.alt = 'Kaydedilen son kare';
+  frameImg.hidden = true;
+  frameImg.style.cssText = 'max-width:100%;border-radius:8px;margin-top:8px;';
+  const frameLink = document.createElement('a');
+  frameLink.id = 'om2FrameDownload';
+  frameLink.textContent = 'Kaydedilen kareyi indir';
+  frameLink.hidden = true;
+  frameLink.setAttribute('download', 'om2-kare.jpg');
+  capBtn.addEventListener('click', () => {
+    const url = captureFrameDataUrl();
+    if (!url) {
+      setServerStatus('Kaydedilecek görüntü yok; kamerayı başlatın.');
+      return;
+    }
+    frameImg.src = url;
+    frameImg.hidden = false;
+    frameLink.href = url;
+    frameLink.hidden = false;
+    logEvent('kare', 'son kare kaydedildi (yalnızca bu oturumda)');
+  });
+  card.append(capBtn, frameImg, frameLink);
+
   // Tanılama olay günlüğü (yalnızca bu oturum)
   const diagTitle = document.createElement('h4');
   diagTitle.textContent = 'Tanılama olayları (bu oturum)';
@@ -1292,6 +1413,7 @@ function maybeWelcome() {
 injectA11yCss();
 applyTheme();
 repointApkLink();
+wrapAskQuestion();
 injectStatusCard().catch(() => { /* kart gösterilemezse uygulama etkilenmesin */ });
 ensureVendorGlobals().catch(() => {});
 setTimeout(maybeWelcome, 400);

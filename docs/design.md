@@ -52,6 +52,12 @@ styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
     "Sıfırla"; etkin eşik durum satırlarında gösterilir.
 18. **Açık tema + PWA kurulumu (v5):** `body.om2-light` değişken üzerine
     yazımı; `beforeinstallprompt` yakalanır, düğme yalnızca kurulabilirse görünür.
+19. **Sesli soru köprüsü (v6):** V1'in `askQuestion` işlevi sarılır; mikrofonla
+    sorulan sorular da önce yerel beyinden geçer, yanıtlanamazsa V1 akışı sürer.
+20. **Adaptif tarama (v6):** ölçülen kare süresi (EWMA) profil aralığını
+    aşarsa aralık otomatik uzar/kısalır (450 ms–2,5 sn); durum satırı gösterir.
+21. **Kare kaydetme (v6):** düğmeyle son kare önizlenir/indirilir; kare
+    yalnızca açık eylemle alınır, oturum dışında saklanmaz.
 
 ## Bilinen gerilemeler / sınırlar
 
