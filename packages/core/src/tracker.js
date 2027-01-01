@@ -9,6 +9,42 @@ import { iou } from './yolo-postprocess.js';
 
 let globalCounter = 0;
 
+// Etiket oylaması penceresi: son N gözlemin puan-ağırlıklı çoğunluğu etiketi sabitler
+// (aynı nesne kareden kareye "buzdolabı/sörf tahtası" arasında savrulsa bile).
+const VOTE_WINDOW = 6;
+// Güven yumuşatma: yeni gözlemin ağırlığı (kalanı geçmiş EWMA).
+const SCORE_ALPHA = 0.45;
+// Farklı etiketli algılamanın mevcut track'e bağlanabilmesi için gereken IoU.
+const CROSS_LABEL_IOU = 0.45;
+
+/** Puan-ağırlıklı çoğunluk etiketi; eşitlikte en son oyu veren kazanır. */
+function majorityLabel(votes) {
+  const sums = new Map();
+  for (const v of votes) sums.set(v.label, (sums.get(v.label) || 0) + v.score);
+  let best = null;
+  let bestSum = -Infinity;
+  for (const [label, sum] of sums) {
+    if (sum > bestSum) { best = label; bestSum = sum; }
+  }
+  if (bestSum === Math.max(...sums.values())) {
+    const tied = [...sums.entries()].filter(([, s]) => s === bestSum).map(([l]) => l);
+    if (tied.length > 1) {
+      for (let i = votes.length - 1; i >= 0; i--) {
+        if (tied.includes(votes[i].label)) return votes[i].label;
+      }
+    }
+  }
+  return best;
+}
+
+function cloneTrack(t) {
+  return {
+    ...t,
+    bbox: t.bbox ? { ...t.bbox } : t.bbox,
+    votes: Array.isArray(t.votes) ? t.votes.map((v) => ({ ...v })) : t.votes,
+  };
+}
+
 export class Tracker {
   /**
    * @param {{ iouThreshold?: number, maxMissed?: number }} [opts]
@@ -28,7 +64,7 @@ export class Tracker {
 
   /** @returns {object[]} aktif track'ler (kopya) */
   active() {
-    return [...this.tracks.values()].map((t) => ({ ...t, bbox: t.bbox ? { ...t.bbox } : t.bbox }));
+    return [...this.tracks.values()].map(cloneTrack);
   }
 
   /**
@@ -49,7 +85,7 @@ export class Tracker {
         const det = dets[di];
         const overlap = iou(track.bbox, det.bbox);
         const sameLabel = track.label === det.label;
-        if (overlap >= this.iouThreshold && (sameLabel || overlap >= 0.6)) {
+        if (overlap >= this.iouThreshold && (sameLabel || overlap >= CROSS_LABEL_IOU)) {
           candidates.push({ track, detIndex: di, overlap });
         }
       }
@@ -63,9 +99,14 @@ export class Tracker {
       usedTracks.add(cand.track.trackId);
       usedDets.add(cand.detIndex);
       const det = dets[cand.detIndex];
-      cand.track.label = det.label;
+      // Etiket oylaması + güven yumuşatma (v13): tek karelik savrulma etiketi/güveni zıplatmaz
+      cand.track.votes.push({ label: det.label, score: det.score });
+      if (cand.track.votes.length > VOTE_WINDOW) {
+        cand.track.votes.splice(0, cand.track.votes.length - VOTE_WINDOW);
+      }
+      cand.track.label = majorityLabel(cand.track.votes);
       cand.track.bbox = { ...det.bbox };
-      cand.track.score = det.score;
+      cand.track.score = cand.track.score * (1 - SCORE_ALPHA) + det.score * SCORE_ALPHA;
       cand.track.lastSeenFrame = frameId;
       cand.track.hits += 1;
       cand.track.misses = 0;
@@ -80,7 +121,7 @@ export class Tracker {
       track.streak = 0;
       if (track.misses > this.maxMissed) {
         this.tracks.delete(track.trackId);
-        ended.push({ ...track, bbox: track.bbox ? { ...track.bbox } : track.bbox });
+        ended.push(cloneTrack(track));
       }
     }
 
@@ -94,6 +135,7 @@ export class Tracker {
       this.tracks.set(trackId, {
         trackId,
         label: det.label,
+        votes: [{ label: det.label, score: det.score }],
         bbox: { ...det.bbox },
         score: det.score,
         kind: det.kind || 'detector',
