@@ -1,5 +1,11 @@
 # Test Raporu
 
+## 2026-12-31 (güncelleme 14) — Katman v13: algoritma (etiket oylaması, kutu biçimi düzeltmesi)
+
+- Tracker: son 6 gözlemde puan-ağırlıklı etiket oylaması + EWMA güven (α=0,45); farklı etiket IoU ≥ 0,45 ile aynı track'e bağlanabilir, çoğunluk etiketi belirler. 2 yeni birim testi (toplam 78).
+- Bulunan hata düzeltildi: `suppressOverlaps` ve `captureAnnotatedFrame` kutuyu dizi sanıyordu; çekirdek normalize `{x,y,w,h}` ürettiğinden bastırma hiç çalışmıyor, kaydedilen kareye kutu yakılmıyordu. Artık çekirdek `iou` + nesne biçimi kullanılıyor.
+- Katman `2.0.0-enhance.13`; servis işçisi kabuk v17.
+
 ## 2026-12-31 (güncelleme 13) — Katman v12: görsel cila
 
 - Katman kartı: degrade + `backdrop-filter` cam efekti, degrade başlık, gölgeli degrade birincil düğmeler, hap biçimli tanılama satırları; açık temada karşılıkları tanımlı.

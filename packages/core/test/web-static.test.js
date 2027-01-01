@@ -72,7 +72,7 @@ test('web: üst katman v4 — enhance çekirdeğe bağlı, sunucu köprüsü ve 
   assert.match(enhance, /YoloDetector/, 'yerel YOLO algılama bağlı olmalı');
   assert.match(enhance, /om2Overlay/, 'yerel kutu canvası olmalı');
   assert.match(enhance, /btnManualScan/, 'yerel Tara yakalaması olmalı');
-  assert.match(enhance, /2\.0\.0-enhance\.12/, 'katman sürümü v12 olmalı');
+  assert.match(enhance, /2\.0\.0-enhance\.13/, 'katman sürümü v13 olmalı');
   assert.match(enhance, /DEFAULT_CONFIG\.confidenceThreshold/, 'eşik tek kaynaktan (config 0,25) gelmeli');
   assert.match(enhance, /om2_gemini_key/, 'anahtar oturum belleğinde tutulmalı');
   assert.match(enhance, /anikolye_settings_v1/, 'V1 ayar anahtarı bilinmeli');

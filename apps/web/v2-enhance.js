@@ -1,5 +1,5 @@
 /**
- * Oculus Mini 2 — Üst Katman (v2-enhance.12)
+ * Oculus Mini 2 — Üst Katman (v2-enhance.13)
  *
  * V1 kabuğu (görünüm birebir; `app.js` innerHTML + CDN noktaları
  * güvenlik için düzeltildi — bkz. docs/design.md) değiştirilmeden
@@ -28,12 +28,15 @@
  * kayıt/duyuru için asgari güven (0,45; kaydırıcı geçersiz kılması korunur).
  * v12: görsel cila — cam efektli degrade kart, degrade düğmeler, yuvarlak
  * köşeli ve yüzdeli algılama kutuları (kabuk düzeni değişmez).
+ * v13: algoritma — tracker'da puan-ağırlıklı etiket oylaması + EWMA güven;
+ * kutu biçimi düzeltmeleri (çakışma bastırma ve kareye kutu yakma artık
+ * normalize {x,y,w,h} kutularıyla gerçekten çalışıyor).
  */
 
-import { ObjectMemory, routeIntent, scrubFakePrecision, extractSettingsSecret, DEFAULT_CONFIG, Tracker, toTurkishLabel, formatObjectPosition } from '../packages/core/src/index.js';
+import { ObjectMemory, routeIntent, scrubFakePrecision, extractSettingsSecret, DEFAULT_CONFIG, Tracker, toTurkishLabel, formatObjectPosition, iou } from '../packages/core/src/index.js';
 import { YoloDetector } from './src/adapters.js';
 
-const LAYER_VERSION = '2.0.0-enhance.12';
+const LAYER_VERSION = '2.0.0-enhance.13';
 const V1_OBJECTS_KEY = 'anikolye_objects_v1'; // V1 app.js LS_KEYS.OBJECTS
 const V2_RELEASES_URL = 'https://github.com/YanlisDegil/OculusMini2/releases';
 const BASE_CONF = DEFAULT_CONFIG.confidenceThreshold; // 0,25
@@ -453,15 +456,20 @@ function captureAnnotatedFrame(maxW = 640) {
   try {
     ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
     const tracks = Array.isArray(localState.lastTracks) ? localState.lastTracks : [];
-    const kx = canvas.width / srcW;
-    const ky = canvas.height / srcH;
     ctx.lineWidth = Math.max(2, Math.round(canvas.width / 320));
     ctx.font = `600 ${Math.max(12, Math.round(canvas.width / 40))}px sans-serif`;
     let drawn = 0;
     for (const t of tracks) {
-      if (!t || !Array.isArray(t.bbox) || t.bbox.length !== 4) continue;
-      const [x, y, w, h] = t.bbox.map((v, i) => Number(v) * (i % 2 === 0 ? kx : ky));
-      if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) continue;
+      // Çekirdek kutusu normalize {x,y,w,h} nesnesidir (v13 düzeltmesi:
+      // dizi sanılması kutuların hiç yakılmamasına yol açıyordu).
+      if (!t || !t.bbox || typeof t.bbox !== 'object') continue;
+      const bx = Number(t.bbox.x); const by = Number(t.bbox.y);
+      const bw = Number(t.bbox.w); const bh = Number(t.bbox.h);
+      if (![bx, by, bw, bh].every(Number.isFinite) || bw <= 0 || bh <= 0) continue;
+      const x = bx * canvas.width;
+      const y = by * canvas.height;
+      const w = bw * canvas.width;
+      const h = bh * canvas.height;
       const labelTr = toTurkishLabel(t.label) || t.label || '';
       const pct = Number.isFinite(t.score) ? ` %${Math.round(t.score * 100)}` : '';
       const text = `${labelTr}${pct}`;
@@ -800,28 +808,18 @@ function frameEl() {
   return null;
 }
 
-/** [x,y,w,h] kutularının IoU değeri. */
-function boxIou(a, b) {
-  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== 4 || b.length !== 4) return 0;
-  const ax2 = a[0] + a[2]; const ay2 = a[1] + a[3];
-  const bx2 = b[0] + b[2]; const by2 = b[1] + b[3];
-  const iw = Math.max(0, Math.min(ax2, bx2) - Math.max(a[0], b[0]));
-  const ih = Math.max(0, Math.min(ay2, by2) - Math.max(a[1], b[1]));
-  const inter = iw * ih;
-  const union = a[2] * a[3] + b[2] * b[3] - inter;
-  return union > 0 ? inter / union : 0;
-}
-
 /**
  * Aynı bölgeye binen algılamalardan yalnızca en güvenileni bırakır.
  * Düşük eşikte model aynı nesneye birden çok sınıf verebilir; yanlış
  * etiketler ("kapı → buzdolabı") böylece tek etikete iner.
+ * Çekirdeğin normalize {x,y,w,h} kutuları için `iou` kullanılır (v13 düzeltmesi:
+ * önceki dizi biçimli hesap bu kutularla her zaman 0 dönüyordu).
  */
 function suppressOverlaps(dets) {
   const sorted = [...dets].sort((p, q) => (q.score || 0) - (p.score || 0));
   const kept = [];
   for (const det of sorted) {
-    if (!kept.some((k) => boxIou(k.bbox, det.bbox) >= OVERLAP_IOU)) kept.push(det);
+    if (!kept.some((k) => iou(k.bbox, det.bbox) >= OVERLAP_IOU)) kept.push(det);
   }
   return kept;
 }

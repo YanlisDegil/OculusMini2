@@ -40,6 +40,36 @@ test('OM-030: streak kare başına en fazla bir kez artar ve track bazındadır'
   assert.equal(tr.isVerificationReady(after3.tracks[0].trackId, 3), true, 'kalan track streak=3 hazır');
 });
 
+// v13: etiket oylaması — aynı nesne kareler arasında savrulsa bile çoğunluk etiketi sabitler
+test('v13: etiket oylaması savrulmayı çoğunluğa sabitler', () => {
+  const tr = new Tracker();
+  const det = (label, score) => ({
+    label, score, kind: 'detector',
+    bbox: { x: 0.3, y: 0.2, w: 0.25, h: 0.5 },
+  });
+  tr.update([det('refrigerator', 0.55)]);          // kapı yanlışlıkla buzdolabı
+  tr.update([det('surfboard', 0.5)]);              // sonraki kare sörf tahtası
+  const t3 = tr.update([det('refrigerator', 0.6)]).tracks[0];
+  assert.equal(t3.label, 'refrigerator', 'puan toplamında buzdolabı önde (1,15 > 0,5)');
+  const t4 = tr.update([det('surfboard', 0.55)]).tracks[0];
+  assert.equal(t4.label, 'refrigerator', 'ikişer oyunda toplam hâlâ buzdolabı lehine (1,15 > 1,05)');
+  const t5 = tr.update([det('surfboard', 0.9)]).tracks[0];
+  assert.equal(t5.label, 'surfboard', 'güçlü ardıl gözlemler etiketi çevirebilir (1,95 > 1,15)');
+  assert.equal(t5.streak, 5, 'etiket değişse de track streak\'i sürer');
+});
+
+test('v13: güven EWMA ile yumuşar (tek karelik sıçrama tabanı aşmaz)', () => {
+  const tr = new Tracker();
+  const det = (score) => ({
+    label: 'bottle', score, kind: 'detector',
+    bbox: { x: 0.4, y: 0.4, w: 0.15, h: 0.3 },
+  });
+  tr.update([det(0.3)]);
+  const t2 = tr.update([det(0.95)]).tracks[0];
+  assert.ok(t2.score < 0.8, `yumuşatılmış güven tek seferde 0,95 olmamalı (gelen: ${t2.score})`);
+  assert.ok(t2.score > 0.3, 'güven yeni gözleme doğru ilerlemeli');
+});
+
 test('classifier algılamaları tracker\'a konumla giremez', () => {
   const tr = new Tracker();
   const { tracks } = tr.update([{ label: 'kedi', score: 0.8, kind: 'classifier' }]);
