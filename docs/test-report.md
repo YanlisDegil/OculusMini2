@@ -1,5 +1,11 @@
 # Test Raporu
 
+## 2026-12-31 (güncelleme 12) — Katman v11: yanlış etiket azaltma (saha geri bildirimi)
+
+- Saha geri bildirimi: kapı "buzdolabı + sörf tahtası", şarj aleti "lavabo", saat "fare" olarak tanındı.
+- Düzeltme: çakışan kutularda IoU ≥ 0,5 ise en güvenileni kalıyor (`suppressOverlaps`); kayıt/duyuru asgari güveni 0,45 (kullanıcı kaydırıcısı esas), anlatım 0,35 altı etiket kullanmıyor. Kutular görüntüde 0,25 eşiğiyle sürüyor.
+- Katman `2.0.0-enhance.11`; servis işçisi kabuk v15. Gerçek sahnede yeniden denenmesi kullanıcının cihazında doğrulanacak.
+
 ## 2026-12-31 (güncelleme 11) — Katman v10: adaptif yüzde, damgalı indirme adı
 
 - Durum satırı adaptif tarama artışını yüzde gösterir (`(adaptif +%N)`); profil aralığı taban alınır.

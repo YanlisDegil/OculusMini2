@@ -1,5 +1,5 @@
 /**
- * Oculus Mini 2 — Üst Katman (v2-enhance.10)
+ * Oculus Mini 2 — Üst Katman (v2-enhance.11)
  *
  * V1 kabuğu (görünüm birebir; `app.js` innerHTML + CDN noktaları
  * güvenlik için düzeltildi — bkz. docs/design.md) değiştirilmeden
@@ -24,17 +24,25 @@
  * v8: STT tanıma dili cihaz dilinden (`navigator.language`).
  * v9: kaydedilen kareye tarih/saat damgası yakma.
  * v10: adaptif aralık yüzdesi durum satırında; zaman damgalı indirme adı.
+ * v11: yanlış etiket azaltma — çakışan kutularda en güvenileni bırakma,
+ * kayıt/duyuru için asgari güven (0,45; kaydırıcı geçersiz kılması korunur).
  */
 
 import { ObjectMemory, routeIntent, scrubFakePrecision, extractSettingsSecret, DEFAULT_CONFIG, Tracker, toTurkishLabel, formatObjectPosition } from '../packages/core/src/index.js';
 import { YoloDetector } from './src/adapters.js';
 
-const LAYER_VERSION = '2.0.0-enhance.10';
+const LAYER_VERSION = '2.0.0-enhance.11';
 const V1_OBJECTS_KEY = 'anikolye_objects_v1'; // V1 app.js LS_KEYS.OBJECTS
 const V2_RELEASES_URL = 'https://github.com/YanlisDegil/OculusMini2/releases';
 const BASE_CONF = DEFAULT_CONFIG.confidenceThreshold; // 0,25
 const BASE_SCAN_MS = DEFAULT_CONFIG.scanIntervalMs; // 700
 const RECORD_COOLDOWN_MS = 15000;
+// Kayıt/duyuru asgari güveni: görüntüleme eşiğinden (0,25) yüksek tutulur;
+// kullanıcı kaydırıcıyı bilinçli değiştirirse o değer esas alınır.
+const RECORD_MIN_CONF = 0.45;
+// Aynı bölgeye binen farklı etiketli kutularda IoU bu değeri aşarsa yalnızca
+// en güvenileni bırakılır (ör. kapıya aynı anda "buzdolabı" + "sörf tahtası").
+const OVERLAP_IOU = 0.5;
 
 // Tarama profilleri: hız/güç dengesi + eşik, tek yerden (config sınırları içinde)
 const PROFILES = {
@@ -169,7 +177,9 @@ function speakTr(text) {
  */
 function tryLocalAnswer(question) {
   const localTracks = localState.on
-    ? localState.lastTracks.map((t) => ({ labelTr: toTurkishLabel(t.label), bbox: t.bbox }))
+    ? localState.lastTracks
+      .filter((t) => (t.score || 0) >= 0.35)
+      .map((t) => ({ labelTr: toTurkishLabel(t.label), bbox: t.bbox }))
     : [];
   const routed = routeIntent(question, {
     memory: buildMemoryFromV1(),
@@ -771,10 +781,48 @@ function frameEl() {
   return null;
 }
 
+/** [x,y,w,h] kutularının IoU değeri. */
+function boxIou(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== 4 || b.length !== 4) return 0;
+  const ax2 = a[0] + a[2]; const ay2 = a[1] + a[3];
+  const bx2 = b[0] + b[2]; const by2 = b[1] + b[3];
+  const iw = Math.max(0, Math.min(ax2, bx2) - Math.max(a[0], b[0]));
+  const ih = Math.max(0, Math.min(ay2, by2) - Math.max(a[1], b[1]));
+  const inter = iw * ih;
+  const union = a[2] * a[3] + b[2] * b[3] - inter;
+  return union > 0 ? inter / union : 0;
+}
+
+/**
+ * Aynı bölgeye binen algılamalardan yalnızca en güvenileni bırakır.
+ * Düşük eşikte model aynı nesneye birden çok sınıf verebilir; yanlış
+ * etiketler ("kapı → buzdolabı") böylece tek etikete iner.
+ */
+function suppressOverlaps(dets) {
+  const sorted = [...dets].sort((p, q) => (q.score || 0) - (p.score || 0));
+  const kept = [];
+  for (const det of sorted) {
+    if (!kept.some((k) => boxIou(k.bbox, det.bbox) >= OVERLAP_IOU)) kept.push(det);
+  }
+  return kept;
+}
+
+/** Kayıt/duyuru güven tabanı: kaydırıcı geçersiz kılınmışsa o değer, yoksa en az RECORD_MIN_CONF. */
+function recordConfFloor() {
+  try {
+    const raw = localStorage.getItem('om2_conf_override');
+    if (raw != null && Number.isFinite(parseFloat(raw))) return effectiveConf();
+  } catch {
+    /* tercih okunamazsa taban kuralı */
+  }
+  return Math.max(effectiveConf(), RECORD_MIN_CONF);
+}
+
 /** Onaylanan (streak ≥ 2) track'leri V1 nesne deposuna yazar; yeni etiketleri döndürür. */
 function recordConfirmed(tracks) {
   const now = Date.now();
-  const fresh = tracks.filter((t) => t.streak >= 2 && t.misses === 0);
+  const floor = recordConfFloor();
+  const fresh = tracks.filter((t) => t.streak >= 2 && t.misses === 0 && (t.score || 0) >= floor);
   if (fresh.length === 0) return [];
   let objs = [];
   try {
@@ -934,7 +982,7 @@ async function tickOnce() {
     localState.detectEwma = localState.detectEwma == null
       ? detectMs
       : (localState.detectEwma * 0.7 + detectMs * 0.3);
-    const { tracks } = localState.tracker.update(dets);
+    const { tracks } = localState.tracker.update(suppressOverlaps(dets));
     localState.lastTracks = tracks;
     drawTracks(tracks, el);
     const freshLabels = recordConfirmed(tracks);

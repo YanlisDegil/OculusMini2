@@ -68,6 +68,11 @@ styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
 25. **Adaptif yüzde + damgalı ad (v10):** durum satırı adaptif aralığın
     profil üzerine artışını yüzde gösterir (`+%N`); indirilen kare adı
     `om2-kare-YYYYMMDD-HHMMSS.jpg` biçiminde zaman damgalıdır.
+26. **Yanlış etiket azaltma (v11):** aynı bölgeye binen kutularda IoU ≥ 0,5
+    ise yalnızca en güvenileni kalır (`suppressOverlaps`); kayıt/duyuru
+    asgari güveni 0,45 (kaydırıcı geçersiz kılması esas alınır), canlı
+    anlatım 0,35 altı etiketleri kullanmaz. Saha geri bildirimi: kapı →
+    "buzdolabı + sörf tahtası", şarj aleti → "lavabo", saat → "fare".
 
 ## Bilinen gerilemeler / sınırlar
 
@@ -84,7 +89,7 @@ styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
 ## Birebir olmayan, V2'de korunan dosyalar
 
 - `manifest.json` — V2 PNG ikon seti. Görsel fark üretmez.
-- `sw.js` — V2 servis işçisi (kabuk sürüm v14).
+- `sw.js` — V2 servis işçisi (kabuk sürüm v15).
 - `src/adapters.js`, `packages/core/`, `services/api/` — V2 çekirdeği + API.
 
 ## Not

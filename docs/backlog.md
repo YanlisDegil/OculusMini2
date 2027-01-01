@@ -16,7 +16,8 @@ Her iş; değişen dosyalar, test ve kalan risk ile kapanır. "UI bitti" yerine 
 - [x] Katman v8: STT tanıma dili cihaz dilinde (kabuk `rec.lang = navigator.language || "tr-TR"`; yanıt sesi Türkçe)
 - [x] Katman v9: kaydedilen (kutulu) kareye tarih/saat damgası
 - [x] Katman v10: adaptif aralık artış yüzdesi durum satırında; zaman damgalı kare indirme adı
-- [ ] Sonraki iyileştirme adayları: köprü (telefon) karesinde yerel YOLO zamanlama ölçümü, onaylanan nesneleri metin olarak paylaşma, kare önizlemede kutu sayısını gösterme
+- [x] Katman v11: yanlış etiket azaltma — çakışan kutu bastırma (IoU ≥ 0,5), kayıt güven tabanı 0,45, anlatımda 0,35 altı filtre (saha geri bildirimi sonrası)
+- [ ] Sonraki iyileştirme adayları: köprü (telefon) karesinde yerel YOLO zamanlama ölçümü, onaylanan nesneleri metin olarak paylaşma, kare önizlemede kutu sayısını gösterme, yanlış tanıma günlüğünde güven yüzdelerini gösterme
 - [ ] Open-vocab uygulama: ağırlık pinleri sandbox dışı doğrulanıp CI'da yeşil olduktan sonra adapter + karttan açma
 - [ ] YOLO11s model seçeneği (pinli ağırlık doğrulaması sonrası)
 
