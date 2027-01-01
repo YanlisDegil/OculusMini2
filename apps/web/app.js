@@ -1095,7 +1095,7 @@ function startVoiceListening() {
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRec) { alert("Tarayıcınız sesli konuşmayı desteklemiyor (Chrome/Edge önerilir)."); return; }
   const rec = new SpeechRec();
-  rec.lang = "tr-TR";
+  rec.lang = navigator.language || "tr-TR";
   const micBtn = document.getElementById("btnMic");
   micBtn.classList.add("listening");
   rec.onresult = (ev) => askQuestion(ev.results[0][0].transcript);

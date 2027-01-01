@@ -1,5 +1,10 @@
 # Test Raporu
 
+## 2026-12-31 (güncelleme 9) — Katman v8: STT dili cihaz dilinde
+
+- Kabuk `startVoiceListening`: `rec.lang` sabit `tr-TR` yerine `navigator.language || "tr-TR"`; kabuk hash'i testte güncellendi (görünüm birebir).
+- Katman sürümü `2.0.0-enhance.8`; servis işçisi kabuk v12.
+
 ## 2026-12-31 (güncelleme 8) — Katman v7: kutulu kare kaydetme
 
 - `captureAnnotatedFrame`: indirilen/onizlenen kareye güncel algılama kutuları, Türkçe etiket ve güven yüzdesi yakılıyor; kutu sayısı tanılama günlüğüne yazılıyor.

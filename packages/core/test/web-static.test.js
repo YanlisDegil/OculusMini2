@@ -22,7 +22,7 @@ test('web: V1 kabuğu — styles/icon birebir; app/index güvenlik düzeltmeleri
   const V1_SHA256 = {
     'index.html': 'e3482bb7b08373ffc221972805d60dd2c311bc1e8a7d1f8cb435fd35bd4b0ca4',
     'styles.css': '3c405a1b5e1e38e878c556d5ca8bdda1edf60412d7e0d204a90bf1d849a02d64',
-    'app.js': '7766796d0a90bcd5313452ad306fd40fc906f48f6d5253b45497f1924327584e',
+    'app.js': 'e94afc9dadd8ce2a4d0cfbcab372b393fbd5478a7ec798046582f64a175019f6',
     'icon.svg': '75f10c5d4ba5cc7564bfec175bc827abaf0c524756a4a682c660de77f9354079',
   };
   for (const [file, expected] of Object.entries(V1_SHA256)) {
@@ -48,6 +48,7 @@ test('web: OM-005 — kabuk dahil hiçbir web dosyası innerHTML kullanmaz, inli
   assert.doesNotMatch(html, /\son(click|load|error|change|submit)\s*=/i, 'inline olay yöneticisi olmamalı');
   assert.match(html, /lang="tr"/);
   assert.match(html, /aria-live="polite"/, 'ekran okuyucu canlı bölgesi olmalı');
+  assert.match(read('app.js'), /rec\.lang = navigator\.language/, 'STT dili cihaz dilinden gelmeli');
 });
 
 test('web: OM-003 (V2 katmanı) — katman localStorage\'a anahtar/token yazmaz', () => {
@@ -71,7 +72,7 @@ test('web: üst katman v4 — enhance çekirdeğe bağlı, sunucu köprüsü ve 
   assert.match(enhance, /YoloDetector/, 'yerel YOLO algılama bağlı olmalı');
   assert.match(enhance, /om2Overlay/, 'yerel kutu canvası olmalı');
   assert.match(enhance, /btnManualScan/, 'yerel Tara yakalaması olmalı');
-  assert.match(enhance, /2\.0\.0-enhance\.7/, 'katman sürümü v7 olmalı');
+  assert.match(enhance, /2\.0\.0-enhance\.8/, 'katman sürümü v8 olmalı');
   assert.match(enhance, /DEFAULT_CONFIG\.confidenceThreshold/, 'eşik tek kaynaktan (config 0,25) gelmeli');
   assert.match(enhance, /om2_gemini_key/, 'anahtar oturum belleğinde tutulmalı');
   assert.match(enhance, /anikolye_settings_v1/, 'V1 ayar anahtarı bilinmeli');
