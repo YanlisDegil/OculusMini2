@@ -63,6 +63,8 @@ styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
     Yakma yalnızca yerel indirme içindir; sunucuya giden kare kutusuzdur.
 23. **STT dili (v8):** konuşma tanıma dili sabit `tr-TR` yerine cihaz
     dili (`navigator.language`, yedek `tr-TR`); yanıt sesi Türkçe kalır.
+24. **Zaman damgası (v9):** kutulu kareye tarih/saat damgası yakılır;
+    kaydedilen görüntü kendi başına kanıtlanabilir olur.
 
 ## Bilinen gerilemeler / sınırlar
 
@@ -79,7 +81,7 @@ styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
 ## Birebir olmayan, V2'de korunan dosyalar
 
 - `manifest.json` — V2 PNG ikon seti. Görsel fark üretmez.
-- `sw.js` — V2 servis işçisi (kabuk sürüm v12).
+- `sw.js` — V2 servis işçisi (kabuk sürüm v13).
 - `src/adapters.js`, `packages/core/`, `services/api/` — V2 çekirdeği + API.
 
 ## Not

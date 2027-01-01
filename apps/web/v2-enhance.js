@@ -1,5 +1,5 @@
 /**
- * Oculus Mini 2 — Üst Katman (v2-enhance.8)
+ * Oculus Mini 2 — Üst Katman (v2-enhance.9)
  *
  * V1 kabuğu (görünüm birebir; `app.js` innerHTML + CDN noktaları
  * güvenlik için düzeltildi — bkz. docs/design.md) değiştirilmeden
@@ -22,12 +22,13 @@
  * son kareyi kaydetme/önizleme/indirme.
  * v7: kaydedilen kareye algılama kutuları + Türkçe etiket/güven yakma.
  * v8: STT tanıma dili cihaz dilinden (`navigator.language`).
+ * v9: kaydedilen kareye tarih/saat damgası yakma.
  */
 
 import { ObjectMemory, routeIntent, scrubFakePrecision, extractSettingsSecret, DEFAULT_CONFIG, Tracker, toTurkishLabel, formatObjectPosition } from '../packages/core/src/index.js';
 import { YoloDetector } from './src/adapters.js';
 
-const LAYER_VERSION = '2.0.0-enhance.8';
+const LAYER_VERSION = '2.0.0-enhance.9';
 const V1_OBJECTS_KEY = 'anikolye_objects_v1'; // V1 app.js LS_KEYS.OBJECTS
 const V2_RELEASES_URL = 'https://github.com/YanlisDegil/OculusMini2/releases';
 const BASE_CONF = DEFAULT_CONFIG.confidenceThreshold; // 0,25
@@ -463,6 +464,14 @@ function captureAnnotatedFrame(maxW = 640) {
       }
       drawn += 1;
     }
+    // Zaman damgası (kanıtlenebilirlik için karenin sol alt köşesine)
+    const stampText = new Date().toLocaleString('tr-TR');
+    const sw = ctx.measureText(stampText).width;
+    const sh = parseInt(ctx.font, 10) || 14;
+    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    ctx.fillRect(0, canvas.height - sh - 8, sw + 12, sh + 8);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(stampText, 6, canvas.height - 8);
     return { dataUrl: canvas.toDataURL('image/jpeg', 0.82), drawn };
   } catch {
     return null;

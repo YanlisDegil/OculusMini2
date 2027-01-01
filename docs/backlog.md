@@ -14,7 +14,8 @@ Her iş; değişen dosyalar, test ve kalan risk ile kapanır. "UI bitti" yerine 
 - [x] Katman v6: STT soruları yerel beyne bağlandı (askQuestion sarmalama), adaptif tarama aralığı (ölçülen kare süresi), son kare kaydetme/önizleme/indirme
 - [x] Katman v7: kaydedilen kareye algılama kutuları + Türkçe etiket/güven yakma (yalnızca yerel indirme; bulut karesi kutusuz kalır)
 - [x] Katman v8: STT tanıma dili cihaz dilinde (kabuk `rec.lang = navigator.language || "tr-TR"`; yanıt sesi Türkçe)
-- [ ] Sonraki iyileştirme adayları: adaptif aralığı karta yüzde gösterme, köprü (telefon) karesinde yerel YOLO zamanlama ölçümü, kaydedilen karede zaman damgası yakma, onaylanan nesneleri metin olarak paylaşma
+- [x] Katman v9: kaydedilen (kutulu) kareye tarih/saat damgası
+- [ ] Sonraki iyileştirme adayları: adaptif aralığı karta yüzde gösterme, köprü (telefon) karesinde yerel YOLO zamanlama ölçümü, onaylanan nesneleri metin olarak paylaşma, kare indirme adını zaman damgalı yapma
 - [ ] Open-vocab uygulama: ağırlık pinleri sandbox dışı doğrulanıp CI'da yeşil olduktan sonra adapter + karttan açma
 - [ ] YOLO11s model seçeneği (pinli ağırlık doğrulaması sonrası)
 

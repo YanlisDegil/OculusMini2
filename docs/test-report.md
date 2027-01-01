@@ -1,5 +1,10 @@
 # Test Raporu
 
+## 2026-12-31 (güncelleme 10) — Katman v9: kareye zaman damgası
+
+- `captureAnnotatedFrame` artık karenin sol altına yerel tarih/saat damgası (`stampText`) yakıyor; yalnızca yerel indirmede.
+- Katman `2.0.0-enhance.9`; servis işçisi kabuk v13.
+
 ## 2026-12-31 (güncelleme 9) — Katman v8: STT dili cihaz dilinde
 
 - Kabuk `startVoiceListening`: `rec.lang` sabit `tr-TR` yerine `navigator.language || "tr-TR"`; kabuk hash'i testte güncellendi (görünüm birebir).
