@@ -1,5 +1,5 @@
 /**
- * Oculus Mini 2 — Üst Katman (v2-enhance.6)
+ * Oculus Mini 2 — Üst Katman (v2-enhance.7)
  *
  * V1 kabuğu (görünüm birebir; `app.js` innerHTML + CDN noktaları
  * güvenlik için düzeltildi — bkz. docs/design.md) değiştirilmeden
@@ -18,14 +18,15 @@
  * v5: onaylanan nesne duyurusu, tanılama olay günlüğü, eşik kaydırıcısı,
  *     açık tema, PWA "ana ekrana ekle" düğmesi.
  * v6: sesli (STT) soruların da yerel beyinden geçmesi (askQuestion
- *     sarmalama), ölçülen kare süresine göre adaptif tarama aralığı,
- *     son kareyi kaydetme/önizleme/indirme.
+ * sarmalama), ölçülen kare süresine göre adaptif tarama aralığı,
+ * son kareyi kaydetme/önizleme/indirme.
+ * v7: kaydedilen kareye algılama kutuları + Türkçe etiket/güven yakma.
  */
 
 import { ObjectMemory, routeIntent, scrubFakePrecision, extractSettingsSecret, DEFAULT_CONFIG, Tracker, toTurkishLabel, formatObjectPosition } from '../packages/core/src/index.js';
 import { YoloDetector } from './src/adapters.js';
 
-const LAYER_VERSION = '2.0.0-enhance.6';
+const LAYER_VERSION = '2.0.0-enhance.7';
 const V1_OBJECTS_KEY = 'anikolye_objects_v1'; // V1 app.js LS_KEYS.OBJECTS
 const V2_RELEASES_URL = 'https://github.com/YanlisDegil/OculusMini2/releases';
 const BASE_CONF = DEFAULT_CONFIG.confidenceThreshold; // 0,25
@@ -412,6 +413,56 @@ function captureFrameDataUrl(maxW = 640) {
   try {
     ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
     return canvas.toDataURL('image/jpeg', 0.82);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Son kareyi güncel algılama kutuları + Türkçe etiketlerle kaydedilmiş hâlde
+ * üretir. Kutular yalnızca yerel indirme içindir; bulut etiketi kutusuz
+ * kare kullanır (captureFrameDataUrl).
+ */
+function captureAnnotatedFrame(maxW = 640) {
+  const el = frameEl();
+  if (!el) return null;
+  const srcW = el.videoWidth || el.naturalWidth || 0;
+  const srcH = el.videoHeight || el.naturalHeight || 0;
+  if (!srcW || !srcH) return null;
+  const scale = Math.min(1, maxW / srcW);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(srcW * scale));
+  canvas.height = Math.max(1, Math.round(srcH * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  try {
+    ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
+    const tracks = Array.isArray(localState.lastTracks) ? localState.lastTracks : [];
+    const kx = canvas.width / srcW;
+    const ky = canvas.height / srcH;
+    ctx.lineWidth = Math.max(2, Math.round(canvas.width / 320));
+    ctx.font = `600 ${Math.max(12, Math.round(canvas.width / 40))}px sans-serif`;
+    let drawn = 0;
+    for (const t of tracks) {
+      if (!t || !Array.isArray(t.bbox) || t.bbox.length !== 4) continue;
+      const [x, y, w, h] = t.bbox.map((v, i) => Number(v) * (i % 2 === 0 ? kx : ky));
+      if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) continue;
+      const labelTr = toTurkishLabel(t.label) || t.label || '';
+      const pct = Number.isFinite(t.score) ? ` %${Math.round(t.score * 100)}` : '';
+      const text = `${labelTr}${pct}`;
+      ctx.strokeStyle = '#22c55e';
+      ctx.strokeRect(x, y, w, h);
+      if (text) {
+        const tw = ctx.measureText(text).width;
+        const th = parseInt(ctx.font, 10) || 14;
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.fillRect(x, Math.max(0, y - th - 4), tw + 8, th + 4);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(text, x + 4, Math.max(th, y - 6));
+      }
+      drawn += 1;
+    }
+    return { dataUrl: canvas.toDataURL('image/jpeg', 0.82), drawn };
   } catch {
     return null;
   }
@@ -1331,7 +1382,8 @@ async function injectStatusCard() {
   frameLink.hidden = true;
   frameLink.setAttribute('download', 'om2-kare.jpg');
   capBtn.addEventListener('click', () => {
-    const url = captureFrameDataUrl();
+    const shot = captureAnnotatedFrame();
+    const url = shot ? shot.dataUrl : captureFrameDataUrl();
     if (!url) {
       setServerStatus('Kaydedilecek görüntü yok; kamerayı başlatın.');
       return;
@@ -1340,7 +1392,10 @@ async function injectStatusCard() {
     frameImg.hidden = false;
     frameLink.href = url;
     frameLink.hidden = false;
-    logEvent('kare', 'son kare kaydedildi (yalnızca bu oturumda)');
+    const drawn = shot ? shot.drawn : 0;
+    logEvent('kare', drawn > 0
+      ? `son kare ${drawn} kutuyla kaydedildi (yalnızca bu oturumda)`
+      : 'son kare kaydedildi (yalnızca bu oturumda)');
   });
   card.append(capBtn, frameImg, frameLink);
 

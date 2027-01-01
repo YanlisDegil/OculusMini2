@@ -1,5 +1,11 @@
 # Test Raporu
 
+## 2026-12-31 (güncelleme 8) — Katman v7: kutulu kare kaydetme
+
+- `captureAnnotatedFrame`: indirilen/onizlenen kareye güncel algılama kutuları, Türkçe etiket ve güven yüzdesi yakılıyor; kutu sayısı tanılama günlüğüne yazılıyor.
+- Yakma yalnızca yerel indirme içindir; sunucuya giden izinli kare kutusuz kalmaya devam eder (OM-001).
+- v6 canlı doğrulaması: enhance.6 Pages'ta yayınlandı, CI + Pages koşuları başarılı.
+
 ## 2026-12-31 (güncelleme 7) — Katman v6: STT köprüsü, adaptif tarama, kare kaydetme
 
 - V1 `askQuestion` sarıldı: mikrofonla sorulan sorular da önce yerel beyinden geçiyor (yanıtlanamazsa V1 akışı); eller-serbest dinleme döngüsü korunuyor.
