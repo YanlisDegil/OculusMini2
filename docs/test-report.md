@@ -1,5 +1,11 @@
 # Test Raporu
 
+## 2026-12-31 (güncelleme 13) — Katman v12: görsel cila
+
+- Katman kartı: degrade + `backdrop-filter` cam efekti, degrade başlık, gölgeli degrade birincil düğmeler, hap biçimli tanılama satırları; açık temada karşılıkları tanımlı.
+- Algılama kutuları: yuvarlak köşe (`roundRectPath`), ışıklı gölge, etiket hapında güven yüzdesi; kaydedilen kareye de aynı biçim yansır.
+- Kabuk düzeni/ekranları değişmedi (kullanıcı isteğiyle cila yalnızca katmana). Katman `2.0.0-enhance.12`; servis işçisi kabuk v16.
+
 ## 2026-12-31 (güncelleme 12) — Katman v11: yanlış etiket azaltma (saha geri bildirimi)
 
 - Saha geri bildirimi: kapı "buzdolabı + sörf tahtası", şarj aleti "lavabo", saat "fare" olarak tanındı.

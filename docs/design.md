@@ -73,6 +73,10 @@ styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
     asgari güveni 0,45 (kaydırıcı geçersiz kılması esas alınır), canlı
     anlatım 0,35 altı etiketleri kullanmaz. Saha geri bildirimi: kapı →
     "buzdolabı + sörf tahtası", şarj aleti → "lavabo", saat → "fare".
+27. **Görsel cila (v12):** katman kartı cam efektli degrade olur; düğmeler
+    degrade + gölgeli, tanılama satırları hap biçiminde, algılama kutuları
+    yuvarlak köşeli/parlak gölgeli ve yüzdeli çizilir. Kabuk ekranları ve
+    düzeni değişmez; cila yalnızca katman öğelerine uygulanır.
 
 ## Bilinen gerilemeler / sınırlar
 
@@ -89,7 +93,7 @@ styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
 ## Birebir olmayan, V2'de korunan dosyalar
 
 - `manifest.json` — V2 PNG ikon seti. Görsel fark üretmez.
-- `sw.js` — V2 servis işçisi (kabuk sürüm v15).
+- `sw.js` — V2 servis işçisi (kabuk sürüm v16).
 - `src/adapters.js`, `packages/core/`, `services/api/` — V2 çekirdeği + API.
 
 ## Not

@@ -1,5 +1,5 @@
 /**
- * Oculus Mini 2 — Üst Katman (v2-enhance.11)
+ * Oculus Mini 2 — Üst Katman (v2-enhance.12)
  *
  * V1 kabuğu (görünüm birebir; `app.js` innerHTML + CDN noktaları
  * güvenlik için düzeltildi — bkz. docs/design.md) değiştirilmeden
@@ -26,12 +26,14 @@
  * v10: adaptif aralık yüzdesi durum satırında; zaman damgalı indirme adı.
  * v11: yanlış etiket azaltma — çakışan kutularda en güvenileni bırakma,
  * kayıt/duyuru için asgari güven (0,45; kaydırıcı geçersiz kılması korunur).
+ * v12: görsel cila — cam efektli degrade kart, degrade düğmeler, yuvarlak
+ * köşeli ve yüzdeli algılama kutuları (kabuk düzeni değişmez).
  */
 
 import { ObjectMemory, routeIntent, scrubFakePrecision, extractSettingsSecret, DEFAULT_CONFIG, Tracker, toTurkishLabel, formatObjectPosition } from '../packages/core/src/index.js';
 import { YoloDetector } from './src/adapters.js';
 
-const LAYER_VERSION = '2.0.0-enhance.11';
+const LAYER_VERSION = '2.0.0-enhance.12';
 const V1_OBJECTS_KEY = 'anikolye_objects_v1'; // V1 app.js LS_KEYS.OBJECTS
 const V2_RELEASES_URL = 'https://github.com/YanlisDegil/OculusMini2/releases';
 const BASE_CONF = DEFAULT_CONFIG.confidenceThreshold; // 0,25
@@ -464,12 +466,14 @@ function captureAnnotatedFrame(maxW = 640) {
       const pct = Number.isFinite(t.score) ? ` %${Math.round(t.score * 100)}` : '';
       const text = `${labelTr}${pct}`;
       ctx.strokeStyle = '#22c55e';
-      ctx.strokeRect(x, y, w, h);
+      roundRectPath(ctx, x, y, w, h, Math.min(12, w / 8));
+      ctx.stroke();
       if (text) {
         const tw = ctx.measureText(text).width;
         const th = parseInt(ctx.font, 10) || 14;
         ctx.fillStyle = 'rgba(0,0,0,0.65)';
-        ctx.fillRect(x, Math.max(0, y - th - 4), tw + 8, th + 4);
+        roundRectPath(ctx, x, Math.max(0, y - th - 4), tw + 8, th + 4, 6);
+        ctx.fill();
         ctx.fillStyle = '#ffffff';
         ctx.fillText(text, x + 4, Math.max(th, y - 6));
       }
@@ -621,6 +625,21 @@ function injectA11yCss() {
     'body.om2-light{--bg:#eef2f7;--surface:#ffffff;--surface-2:#f1f5f9;--border:#cbd5e1;--text:#0f172a;--muted:#475569;color-scheme:light}',
     'body.om2-light .camera-box{background:#dbe4f0}',
     'body.om2-light .topbar,body.om2-light .bottom-nav{background:rgba(255,255,255,.94)}',
+    // Görsel cila (v12): yalnızca katman kartı ve öğeleri; kabuk düzeni aynı
+    'body{background:radial-gradient(1100px 560px at 82% -10%,rgba(56,189,248,.13),transparent 60%),radial-gradient(900px 520px at -10% 108%,rgba(129,140,248,.10),transparent 60%),var(--bg)}',
+    '#om2-layer-card{background:linear-gradient(160deg,rgba(56,189,248,.12),rgba(15,23,42,.35) 48%,rgba(99,102,241,.10));border:1px solid rgba(125,211,252,.28);border-radius:18px;box-shadow:0 18px 42px -18px rgba(0,0,0,.75),inset 0 1px 0 rgba(255,255,255,.07);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}',
+    '#om2-layer-card h2{background:linear-gradient(90deg,#7dd3fc,#a5b4fc);-webkit-background-clip:text;background-clip:text;color:transparent}',
+    '#om2-layer-card h3,#om2-layer-card h4{letter-spacing:.02em}',
+    '#om2-layer-card button{border-radius:12px;transition:transform .15s ease,box-shadow .15s ease,filter .15s ease}',
+    '#om2-layer-card button:hover{filter:brightness(1.12)}',
+    '#om2-layer-card button:active{transform:scale(.98)}',
+    '#om2-layer-card .primary{background:linear-gradient(135deg,#0ea5e9,#6366f1);border:none;color:#fff;box-shadow:0 10px 22px -10px rgba(56,189,248,.85)}',
+    '#om2-layer-card input[type="range"]{accent-color:#38bdf8;width:100%}',
+    '#om2DiagList{list-style:none;padding:0;margin:0;display:grid;gap:6px}',
+    '#om2DiagList li{background:rgba(125,211,252,.08);border:1px solid rgba(125,211,252,.16);border-radius:10px;padding:6px 10px;font-size:.85em}',
+    '#om2FramePreview{border-radius:14px;box-shadow:0 12px 30px -14px rgba(0,0,0,.8)}',
+    'body.om2-light #om2-layer-card{background:linear-gradient(160deg,#ffffff,#eaf4ff 55%,#eef2ff);border-color:#bae6fd;box-shadow:0 16px 36px -20px rgba(14,116,233,.45)}',
+    'body.om2-light #om2DiagList li{background:#eef6ff;border-color:#dbeafe}',
   ].join('\n');
   document.head.appendChild(style);
 }
@@ -888,6 +907,22 @@ function mapBox(bbox, el, cw, ch) {
   return { x: ox + bbox.x * rw, y: oy + bbox.y * rh, w: bbox.w * rw, h: bbox.h * rh };
 }
 
+/** Yuvarlak köşeli dikdörtgen yolu (ctx.roundRect yoksa el yordamı). */
+function roundRectPath(ctx, x, y, w, h, r) {
+  const rad = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, rad);
+    return;
+  }
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
+
 function drawTracks(tracks, el) {
   const canvas = ensureOverlay(el);
   if (!el || !canvas) return;
@@ -901,20 +936,30 @@ function drawTracks(tracks, el) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   ctx.clearRect(0, 0, cw, ch);
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2.5;
   ctx.font = '600 14px system-ui, sans-serif';
+  ctx.shadowColor = 'rgba(56,189,248,.65)';
+  ctx.shadowBlur = 8;
   for (const track of tracks) {
     if (!track.bbox) continue;
     const b = mapBox(track.bbox, el, cw, ch);
     ctx.strokeStyle = '#38bdf8';
-    ctx.strokeRect(b.x, b.y, b.w, b.h);
+    roundRectPath(ctx, b.x, b.y, b.w, b.h, 10);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
     const label = toTurkishLabel(track.label);
-    const tw = ctx.measureText(label).width;
-    ctx.fillStyle = '#0b1220';
-    ctx.fillRect(b.x, Math.max(0, b.y - 20), tw + 10, 20);
+    const pct = Number.isFinite(track.score) ? ` %${Math.round(track.score * 100)}` : '';
+    const text = `${label}${pct}`;
+    const tw = ctx.measureText(text).width;
+    const ly = Math.max(0, b.y - 24);
+    ctx.fillStyle = 'rgba(11,18,32,.88)';
+    roundRectPath(ctx, b.x, ly, tw + 14, 22, 8);
+    ctx.fill();
     ctx.fillStyle = '#7dd3fc';
-    ctx.fillText(label, b.x + 5, Math.max(14, b.y - 5));
+    ctx.fillText(text, b.x + 7, Math.max(15, ly + 15));
+    ctx.shadowBlur = 8;
   }
+  ctx.shadowBlur = 0;
 }
 
 // ImageNet (1000 sınıf) → Türkçe kısa karşılık. Köpek ırkları "köpek"e

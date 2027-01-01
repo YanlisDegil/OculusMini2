@@ -17,6 +17,7 @@ Her iş; değişen dosyalar, test ve kalan risk ile kapanır. "UI bitti" yerine 
 - [x] Katman v9: kaydedilen (kutulu) kareye tarih/saat damgası
 - [x] Katman v10: adaptif aralık artış yüzdesi durum satırında; zaman damgalı kare indirme adı
 - [x] Katman v11: yanlış etiket azaltma — çakışan kutu bastırma (IoU ≥ 0,5), kayıt güven tabanı 0,45, anlatımda 0,35 altı filtre (saha geri bildirimi sonrası)
+- [x] Katman v12: görsel cila — cam efektli degrade kart, degrade düğmeler, yuvarlak köşeli/yüzdeli kutular (kabuk düzeni aynı)
 - [ ] Sonraki iyileştirme adayları: köprü (telefon) karesinde yerel YOLO zamanlama ölçümü, onaylanan nesneleri metin olarak paylaşma, kare önizlemede kutu sayısını gösterme, yanlış tanıma günlüğünde güven yüzdelerini gösterme
 - [ ] Open-vocab uygulama: ağırlık pinleri sandbox dışı doğrulanıp CI'da yeşil olduktan sonra adapter + karttan açma
 - [ ] YOLO11s model seçeneği (pinli ağırlık doğrulaması sonrası)
