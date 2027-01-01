@@ -35,6 +35,12 @@ algılayıcıyla akışı deneyebilirsiniz.
 Sihirli not: `fetch-models` bu makinede YOLO dosyasını indiremezse (ağ kısıtı), betik
 diğer dosyaları yine de indirir ve eksik olanı açıkça raporlar.
 
+**Canlı site:** <https://yanlisdegil.github.io/OculusMini2/apps/web/index.html>
+Arayüz V1 ana sitesinin görünümüyle birebirdir; üstünde V2 katmanı çalışır:
+yerel beyin (hafıza soruları çevrimdışı), yerel YOLO11n algılama (Gizlilik
+ekranından açılır; eşik 0,25 ve profiller karttadır), kutusuz MobileNet etiketi,
+tanılama günlüğü ve isteğe bağlı yerel sunucu köprüsü. Ayrıntı: `docs/design.md`.
+
 ## Yetenek matrisi (§007 — dürüst durum)
 
 | Özellik | Durum | Not |

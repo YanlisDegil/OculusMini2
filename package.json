@@ -1,6 +1,6 @@
 {
   "name": "oculus-mini-2",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "description": "Oculus Mini 2 — kamera ile nesne tanıma, son-görülme hafızası ve Türkçe sesli asistan (yerel öncelikli, gizlilik varsayılan)",

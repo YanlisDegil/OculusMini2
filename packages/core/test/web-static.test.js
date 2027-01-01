@@ -71,7 +71,7 @@ test('web: üst katman v4 — enhance çekirdeğe bağlı, sunucu köprüsü ve 
   assert.match(enhance, /YoloDetector/, 'yerel YOLO algılama bağlı olmalı');
   assert.match(enhance, /om2Overlay/, 'yerel kutu canvası olmalı');
   assert.match(enhance, /btnManualScan/, 'yerel Tara yakalaması olmalı');
-  assert.match(enhance, /2\.0\.0-enhance\.4/, 'katman sürümü v4 olmalı');
+  assert.match(enhance, /2\.0\.0-enhance\.5/, 'katman sürümü v5 olmalı');
   assert.match(enhance, /DEFAULT_CONFIG\.confidenceThreshold/, 'eşik tek kaynaktan (config 0,25) gelmeli');
   assert.match(enhance, /om2_gemini_key/, 'anahtar oturum belleğinde tutulmalı');
   assert.match(enhance, /anikolye_settings_v1/, 'V1 ayar anahtarı bilinmeli');
@@ -84,6 +84,13 @@ test('web: üst katman v4 — enhance çekirdeğe bağlı, sunucu köprüsü ve 
   assert.match(enhance, /\/v1\/cloud\/analyze/, 'izinli bulut etiketi ucu kullanılmalı');
   assert.match(enhance, /om2_profile/, 'tarama profili tercihi olmalı');
   assert.match(enhance, /VENDOR_FALLBACKS/, 'CDN yedeği tanımlı olmalı');
+  assert.match(enhance, /om2_conf_override/, 'eşik geçersiz kılma tercihi olmalı');
+  assert.match(enhance, /announceEnabled/, 'onay duyurusu tercihi olmalı');
+  assert.match(enhance, /logEvent/, 'tanılama günlüğü olmalı');
+  assert.match(enhance, /om2DiagList/, 'günlük listesi karta bağlı olmalı');
+  assert.match(enhance, /om2-light/, 'açık tema desteği olmalı');
+  assert.match(enhance, /beforeinstallprompt/, 'PWA kurulum yakalaması olmalı');
+  assert.match(enhance, /om2InstallBtn/, 'kurulum düğmesi karta bağlı olmalı');
 });
 
 test('web: V1 ekran düzeni — 5 ekran + alt gezinme (Kamera/Asistan/Nesneler/Kişiler/Gizlilik)', () => {

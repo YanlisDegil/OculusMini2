@@ -1,5 +1,5 @@
 /**
- * Oculus Mini 2 — Üst Katman (v2-enhance.4)
+ * Oculus Mini 2 — Üst Katman (v2-enhance.5)
  *
  * V1 kabuğu (görünüm birebir; `app.js` innerHTML + CDN noktaları
  * güvenlik için düzeltildi — bkz. docs/design.md) değiştirilmeden
@@ -12,16 +12,18 @@
  *     MobileNet kutusuz sahne etiketi (1000 sınıf, yalnızca metin).
  * v3: Gemini anahtarını kalıcı depodan oturum belleğine alma,
  *     yerel sahne anlatımı, Sil-düğmesi istisnası, erişilebilirlik CSS'i.
- * v4: IP kamera kaynağında yerel YOLO, tarama profilleri (hızlı/dengeli/
- *     tasarruf), sunucu köprüsü (yerel API: soru + izinli kare etiketi),
- *     kadraj konumu anlatımı, konuşma hızı ayarı, ilk kullanım balonu,
- *     vendor kitaplıkları yüklenemezse CDN yedeği.
+ * v4: IP kamera kaynağında yerel YOLO, tarama profilleri, sunucu köprüsü
+ *     (yerel API: soru + izinli kare etiketi), kadraj konumu anlatımı,
+ *     konuşma hızı ayarı, ilk kullanım balonu, CDN yedeği.
+ * v5: onaylanan nesne duyurusu (balon + ses), tanılama olay günlüğü,
+ *     eşik kaydırıcısı (profil üstü geçersiz kılma), açık tema seçeneği,
+ *     PWA "ana ekrana ekle" düğmesi.
  */
 
 import { ObjectMemory, routeIntent, scrubFakePrecision, extractSettingsSecret, DEFAULT_CONFIG, Tracker, toTurkishLabel, formatObjectPosition } from '../packages/core/src/index.js';
 import { YoloDetector } from './src/adapters.js';
 
-const LAYER_VERSION = '2.0.0-enhance.4';
+const LAYER_VERSION = '2.0.0-enhance.5';
 const V1_OBJECTS_KEY = 'anikolye_objects_v1'; // V1 app.js LS_KEYS.OBJECTS
 const V2_RELEASES_URL = 'https://github.com/YanlisDegil/OculusMini2/releases';
 const BASE_CONF = DEFAULT_CONFIG.confidenceThreshold; // 0,25
@@ -45,8 +47,27 @@ function getProfile() {
   return { key: 'dengeli', ...PROFILES.dengeli };
 }
 
+/** Kullanıcı eşiği (kaydırıcı) tanımlıysa profilin üstüne geçer. */
+function effectiveConf() {
+  try {
+    const v = parseFloat(localStorage.getItem('om2_conf_override') || '');
+    if (Number.isFinite(v) && v >= 0.05 && v <= 0.95) return v;
+  } catch {
+    /* geçersiz kılma yoksa profil eşiği */
+  }
+  return getProfile().conf;
+}
+
 function confTr() {
-  return getProfile().conf.toFixed(2).replace('.', ',');
+  return effectiveConf().toFixed(2).replace('.', ',');
+}
+
+function announceEnabled() {
+  try {
+    return localStorage.getItem('om2_announce') !== '0';
+  } catch {
+    return true;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -198,11 +219,13 @@ function interceptEvent(event) {
           addBubble('user', question);
           addBubble('assistant', reply, 'sunucu · yerel API');
           if (voicePrefEnabled()) speakTr(reply);
+          logEvent('sunucu', 'soru yanıtlandı');
         } else if (typeof window.askQuestion === 'function') {
           window.askQuestion(question);
         }
       })
       .catch(() => {
+        logEvent('sunucu', 'ulaşılamadı; V1 akışına düşüldü');
         if (typeof window.askQuestion === 'function') window.askQuestion(question);
       });
   }
@@ -457,7 +480,7 @@ const observer = new MutationObserver((mutations) => {
 observer.observe(document.body, { childList: true, subtree: true, characterData: true });
 
 // ---------------------------------------------------------------------------
-// 2b) Erişilebilirlik CSS'i (kabuk styles.css'ine dokunmadan katman ekler)
+// 2b) Erişilebilirlik + tema CSS'i (kabuk styles.css'ine dokunmadan eklenir)
 // ---------------------------------------------------------------------------
 
 function injectA11yCss() {
@@ -470,8 +493,23 @@ function injectA11yCss() {
     'input[type="text"],input[type="url"],input[type="password"],select,textarea{min-height:48px}',
     '.del-btn{min-width:44px;min-height:44px}',
     '@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}',
+    // Açık tema: yalnızca renk değişkenleri üzerine yazılır; düzen aynı kalır
+    'body.om2-light{--bg:#eef2f7;--surface:#ffffff;--surface-2:#f1f5f9;--border:#cbd5e1;--text:#0f172a;--muted:#475569;color-scheme:light}',
+    'body.om2-light .camera-box{background:#dbe4f0}',
+    'body.om2-light .topbar,body.om2-light .bottom-nav{background:rgba(255,255,255,.94)}',
   ].join('\n');
   document.head.appendChild(style);
+}
+
+function applyTheme() {
+  let light = false;
+  try {
+    light = localStorage.getItem('om2_theme') === 'light';
+  } catch {
+    /* tercih okunamazsa koyu tema (V1 varsayılanı) */
+  }
+  document.body.classList.toggle('om2-light', light);
+  return light;
 }
 
 // ---------------------------------------------------------------------------
@@ -511,7 +549,10 @@ async function ensureVendorGlobals() {
   for (const [globalName, src] of VENDOR_FALLBACKS) {
     if (window[globalName]) continue;
     const ok = await loadScriptOnce(src);
-    if (ok) setLocalStatus(`Yerel kitaplık (${globalName}) yüklenemedi; yedeği CDN'den alındı.`);
+    if (ok) {
+      setLocalStatus(`Yerel kitaplık (${globalName}) yüklenemedi; yedeği CDN'den alındı.`);
+      logEvent('vendor', `${globalName} CDN yedeğinden alındı`);
+    }
   }
 }
 
@@ -535,7 +576,28 @@ const localState = {
   statusEl: null,
   toggleBtn: null,
   serverStatusEl: null,
+  diagEl: null,
+  installBtn: null,
 };
+
+// Tanılama olay günlüğü (yalnızca bu oturumda, son 12 olay)
+const diagLog = [];
+
+function renderDiag() {
+  const ul = localState.diagEl;
+  if (!ul) return;
+  ul.replaceChildren(...diagLog.map((text) => {
+    const li = document.createElement('li');
+    li.textContent = text;
+    return li;
+  }));
+}
+
+function logEvent(kind, message) {
+  diagLog.unshift(`${new Date().toLocaleTimeString('tr-TR')} · ${kind}: ${message}`);
+  if (diagLog.length > 12) diagLog.pop();
+  renderDiag();
+}
 
 function setLocalStatus(text) {
   if (localState.statusEl) localState.statusEl.textContent = text;
@@ -563,11 +625,11 @@ function frameEl() {
   return null;
 }
 
-/** Onaylanan (streak ≥ 2) track'leri V1 nesne deposuna yazar — Nesneler ekranı + yerel beyin görür. */
+/** Onaylanan (streak ≥ 2) track'leri V1 nesne deposuna yazar; yeni etiketleri döndürür. */
 function recordConfirmed(tracks) {
   const now = Date.now();
   const fresh = tracks.filter((t) => t.streak >= 2 && t.misses === 0);
-  if (fresh.length === 0) return;
+  if (fresh.length === 0) return [];
   let objs = [];
   try {
     objs = JSON.parse(localStorage.getItem(V1_OBJECTS_KEY) || '[]');
@@ -575,7 +637,7 @@ function recordConfirmed(tracks) {
   } catch {
     objs = [];
   }
-  let changed = false;
+  const newly = [];
   for (const track of fresh) {
     const labelTr = toTurkishLabel(track.label);
     if ((now - (localState.recordedAt.get(labelTr) || 0)) < RECORD_COOLDOWN_MS) continue;
@@ -587,15 +649,16 @@ function recordConfirmed(tracks) {
       captured_at: formatCapturedAt(new Date(now)),
       image_thumb: null,
     });
-    changed = true;
+    newly.push(labelTr);
   }
-  if (changed) {
+  if (newly.length > 0) {
     try {
       localStorage.setItem(V1_OBJECTS_KEY, JSON.stringify(objs.slice(0, 120)));
     } catch {
       /* kota doluysa sessiz geç */
     }
   }
+  return newly;
 }
 
 function ensureOverlay(el) {
@@ -719,12 +782,20 @@ async function tickOnce() {
   if (localState.busy) return localState.lastTracks;
   localState.busy = true;
   try {
-    const profile = getProfile();
-    const dets = await localState.detector.detect(el, profile.conf);
+    const dets = await localState.detector.detect(el, effectiveConf());
     const { tracks } = localState.tracker.update(dets);
     localState.lastTracks = tracks;
     drawTracks(tracks, el);
-    recordConfirmed(tracks);
+    const freshLabels = recordConfirmed(tracks);
+    if (freshLabels.length > 0) {
+      logEvent('algılama', `kaydedildi: ${freshLabels.join(', ')}`);
+      if (announceEnabled()) {
+        const text = `Görüldü: ${freshLabels.join(', ')}.`;
+        const addBubble = window.addChatBubble;
+        if (typeof addBubble === 'function') addBubble('assistant', text, 'yerel · YOLO11n onay');
+        if (voicePrefEnabled()) speakTr(text);
+      }
+    }
     const now = Date.now();
     localState.tickTimes.push(now);
     localState.tickTimes = localState.tickTimes.filter((t) => now - t < 5000);
@@ -740,6 +811,7 @@ async function tickOnce() {
     if (!localState.errorShown) {
       localState.errorShown = true;
       setLocalStatus('Yerel YOLO çalışırken hata oluştu — V1 algılama aktif kalır.');
+      logEvent('hata', 'yerel YOLO döngüsü durduruldu');
     }
     return localState.lastTracks;
   } finally {
@@ -757,6 +829,7 @@ async function ensureDetector() {
     return true;
   } catch {
     setLocalStatus('Yerel YOLO bulunamadı (vendor eksik) — V1 algılama aktif. Canlı sürümde model hazır gelir.');
+    logEvent('hata', 'yerel YOLO modeli yüklenemedi');
     return false;
   }
 }
@@ -805,6 +878,7 @@ async function setLocalEnabled(on) {
     ensureOverlay(frameEl());
     restartLocalTimer();
     setLocalStatus(localStatusLine());
+    logEvent('yolo', 'yerel algılama açıldı');
   } else {
     if (localState.timer) {
       clearInterval(localState.timer);
@@ -820,6 +894,7 @@ async function setLocalEnabled(on) {
       }
     }
     setLocalStatus(localStatusLine());
+    logEvent('yolo', 'yerel algılama kapatıldı');
   }
 }
 
@@ -883,6 +958,20 @@ function labeledField(labelText, inputEl) {
   return wrap;
 }
 
+function checkRow(id, text, checked, onChange) {
+  const label = document.createElement('label');
+  label.className = 'check-row';
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.id = id;
+  input.checked = checked;
+  input.addEventListener('change', () => onChange(input.checked));
+  const span = document.createElement('span');
+  span.textContent = text;
+  label.append(input, span);
+  return label;
+}
+
 async function handleCloudLabel() {
   if (!apiBase()) {
     setServerStatus('Önce yerel sunucu adresini girip kaydedin.');
@@ -899,6 +988,7 @@ async function handleCloudLabel() {
     if (typeof addBubble === 'function') addBubble('assistant', text, 'sunucu · yerel API');
     if (voicePrefEnabled()) speakTr(text);
     setServerStatus('Sunucu etiketi alındı (oturum kaydı tutulmadı).');
+    logEvent('sunucu', 'kare etiketi alındı');
   } catch (err) {
     const code = err && err.code ? String(err.code) : '';
     const msg = code === 'cloud_not_configured'
@@ -909,6 +999,7 @@ async function handleCloudLabel() {
           ? 'Kare alınacak görüntü yok; kamerayı başlatın.'
           : 'Sunucuya ulaşılamadı ya da istek reddedildi.';
     setServerStatus(msg);
+    logEvent('sunucu', `etiket hatası: ${code || 'bilinmiyor'}`);
   }
 }
 
@@ -971,18 +1062,61 @@ async function injectStatusCard() {
     profileSelect.appendChild(opt);
   }
   profileSelect.value = getProfile().key;
+  card.appendChild(labeledField('Tarama profili (yerel YOLO)', profileSelect));
+
+  // Güven eşiği kaydırıcısı (profil üstü geçersiz kılma)
+  const confRange = document.createElement('input');
+  confRange.type = 'range';
+  confRange.id = 'om2ConfRange';
+  confRange.min = '0.10';
+  confRange.max = '0.60';
+  confRange.step = '0.05';
+  const confValue = document.createElement('span');
+  confValue.className = 'muted';
+  const refreshConfUi = () => {
+    const c = effectiveConf();
+    confRange.value = String(c);
+    confValue.textContent = `eşik: ${c.toFixed(2).replace('.', ',')}`;
+  };
+  confRange.addEventListener('input', () => {
+    try {
+      localStorage.setItem('om2_conf_override', confRange.value);
+    } catch {
+      /* kaydırıcı bu oturumla sınırlı kalır */
+    }
+    confValue.textContent = `eşik: ${Number(confRange.value).toFixed(2).replace('.', ',')}`;
+    if (localState.on) setLocalStatus(localStatusLine());
+  });
   profileSelect.addEventListener('change', () => {
     try {
       localStorage.setItem('om2_profile', profileSelect.value);
     } catch {
       /* profil bu oturumla sınırlı kalır */
     }
+    refreshConfUi();
     if (localState.on) {
       restartLocalTimer();
       setLocalStatus(localStatusLine());
     }
   });
-  card.appendChild(labeledField('Tarama profili (yerel YOLO)', profileSelect));
+  const confReset = document.createElement('button');
+  confReset.type = 'button';
+  confReset.className = 'small-btn';
+  confReset.textContent = 'Eşiği Sıfırla';
+  confReset.addEventListener('click', () => {
+    try {
+      localStorage.removeItem('om2_conf_override');
+    } catch {
+      /* sıfırlama yalnızca bu oturumu etkiler */
+    }
+    refreshConfUi();
+    if (localState.on) setLocalStatus(localStatusLine());
+  });
+  const confWrap = labeledField('Algılama güven eşiği (yerel YOLO)', confRange);
+  confWrap.appendChild(confValue);
+  confWrap.appendChild(confReset);
+  card.appendChild(confWrap);
+  refreshConfUi();
 
   // Konuşma hızı seçimi
   const speechSelect = document.createElement('select');
@@ -1006,6 +1140,31 @@ async function injectStatusCard() {
     }
   });
   card.appendChild(labeledField('Katman seslendirme hızı', speechSelect));
+
+  // Onaylanan nesne duyurusu tercihi
+  let announceInit = true;
+  try {
+    announceInit = localStorage.getItem('om2_announce') !== '0';
+  } catch {
+    announceInit = true;
+  }
+  card.appendChild(checkRow('om2AnnounceChk', 'Onaylanan nesneleri sesli duyur (yerel YOLO)', announceInit, (checked) => {
+    try {
+      localStorage.setItem('om2_announce', checked ? '1' : '0');
+    } catch {
+      /* tercih bu oturumla sınırlı kalır */
+    }
+  }));
+
+  // Açık tema tercihi (varsayılan V1 koyu teması)
+  card.appendChild(checkRow('om2ThemeChk', 'Açık tema kullan', applyTheme(), (checked) => {
+    try {
+      localStorage.setItem('om2_theme', checked ? 'light' : 'dark');
+    } catch {
+      /* tema bu oturumla sınırlı kalır */
+    }
+    document.body.classList.toggle('om2-light', checked);
+  }));
 
   // Yerel sunucu köprüsü alanları (yalnızca oturum belleğinde)
   const apiBaseInput = document.createElement('input');
@@ -1038,6 +1197,7 @@ async function injectStatusCard() {
       if (apiTokenInput.value) sessionStorage.setItem(API_TOKEN_KEY, apiTokenInput.value);
       else sessionStorage.removeItem(API_TOKEN_KEY);
       setServerStatus(apiBase() ? 'Sunucu ayarı kaydedildi (oturum). Bilinmeyen sorular artık sunucuya sorulur.' : 'Sunucu adresi boş; yerel/V1 akışı kullanılır.');
+      logEvent('sunucu', apiBase() ? 'adres kaydedildi' : 'adres temizlendi');
     } catch {
       setServerStatus('Ayar kaydedilemedi (oturum belleği kapalı olabilir).');
     }
@@ -1063,6 +1223,33 @@ async function injectStatusCard() {
   card.appendChild(serverStatus);
   localState.serverStatusEl = serverStatus;
 
+  // Tanılama olay günlüğü (yalnızca bu oturum)
+  const diagTitle = document.createElement('h4');
+  diagTitle.textContent = 'Tanılama olayları (bu oturum)';
+  card.appendChild(diagTitle);
+  const diagList = document.createElement('ul');
+  diagList.id = 'om2DiagList';
+  diagList.className = 'muted';
+  card.appendChild(diagList);
+  localState.diagEl = diagList;
+  renderDiag();
+
+  // PWA kurulum düğmesi (yalnızca tetiklenebilirse görünür)
+  const installBtn = document.createElement('button');
+  installBtn.type = 'button';
+  installBtn.className = 'big-action primary full-w';
+  installBtn.id = 'om2InstallBtn';
+  installBtn.textContent = 'Ana Ekrana Ekle';
+  installBtn.hidden = !deferredInstallPrompt;
+  installBtn.addEventListener('click', () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    deferredInstallPrompt = null;
+    installBtn.hidden = true;
+  });
+  card.appendChild(installBtn);
+  localState.installBtn = installBtn;
+
   screen.appendChild(card);
   updateToggleUi();
 
@@ -1077,6 +1264,13 @@ async function injectStatusCard() {
 // ---------------------------------------------------------------------------
 // Başlat
 // ---------------------------------------------------------------------------
+
+let deferredInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  if (localState.installBtn) localState.installBtn.hidden = false;
+});
 
 function maybeWelcome() {
   try {
@@ -1096,6 +1290,7 @@ function maybeWelcome() {
 }
 
 injectA11yCss();
+applyTheme();
 repointApkLink();
 injectStatusCard().catch(() => { /* kart gösterilemezse uygulama etkilenmesin */ });
 ensureVendorGlobals().catch(() => {});
