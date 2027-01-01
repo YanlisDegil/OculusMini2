@@ -45,6 +45,13 @@ styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
 13. **Konuşma hızı + karşılama balonu (v4).**
 14. **CDN yedeği (v4):** vendor kitaplıklarından biri yüklenemezse aynı
     sürüm CDN'den yedeklenir; site kilitlenmez.
+15. **Onay duyurusu (v5):** streak onayıyla kaydedilen nesneler sohbette
+    "Görüldü: X" balonuyla duyurulur (sesli okunabilir; karttan kapatılır).
+16. **Tanılama günlüğü (v5):** son 12 olay kartta listelenir (bu oturum).
+17. **Eşik kaydırıcısı (v5):** profil üstü geçersiz kılma (0,10–0,60) +
+    "Sıfırla"; etkin eşik durum satırlarında gösterilir.
+18. **Açık tema + PWA kurulumu (v5):** `body.om2-light` değişken üzerine
+    yazımı; `beforeinstallprompt` yakalanır, düğme yalnızca kurulabilirse görünür.
 
 ## Bilinen gerilemeler / sınırlar
 

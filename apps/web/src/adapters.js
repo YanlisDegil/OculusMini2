@@ -11,6 +11,15 @@ import {
 // ---------------------------------------------------------------------------
 // Kamera / görüntü kaynakları (§201: tek aktif kaynak, geçişte tam temizlik)
 // ---------------------------------------------------------------------------
+/** OffscreenCanvas olmayan tarayıcılarda (eski Safari) normal canvas'a düşür. */
+function makeCanvas(width, height) {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height);
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  return c;
+}
+
 export class LocalCameraSource {
   constructor(videoEl, deviceId = '') { this.videoEl = videoEl; this.label = 'Yerel kamera'; this.stream = null; this.deviceId = deviceId; }
   async start() {
@@ -120,7 +129,7 @@ export class YoloDetector {
     const scale = Math.min(SIZE / srcW, SIZE / srcH);
     const newW = Math.round(srcW * scale), newH = Math.round(srcH * scale);
     const padX = (SIZE - newW) / 2, padY = (SIZE - newH) / 2;
-    const canvas = new OffscreenCanvas(SIZE, SIZE);
+    const canvas = makeCanvas(SIZE, SIZE);
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, SIZE, SIZE);
     ctx.drawImage(frame, padX, padY, newW, newH);
@@ -180,7 +189,7 @@ export class FaceEngine {
 /** Küçük ölçekli bulanıklık kestirimi: Laplacian varyansının kaba yaklaşımı. */
 function estimateBlurVariance(videoEl) {
   try {
-    const c = new OffscreenCanvas(64, 48);
+    const c = makeCanvas(64, 48);
     const ctx = c.getContext('2d');
     ctx.drawImage(videoEl, 0, 0, 64, 48);
     const d = ctx.getImageData(0, 0, 64, 48).data;

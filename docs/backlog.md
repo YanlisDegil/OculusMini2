@@ -10,6 +10,8 @@ Her iş; değişen dosyalar, test ve kalan risk ile kapanır. "UI bitti" yerine 
 - [x] Üst katman v3: Gemini anahtarı kalıcı depodan oturum belleğine, yerel sahne anlatımı, Sil istisnalı sanitizasyon, erişilebilirlik CSS'i (odak halkası, 48px hedefler, azaltılmış hareket)
 - [x] Açık kelime hazinesi değerlendirmesi — bkz. `docs/open-vocab-evaluation.md`
 - [x] Üst katman v4: kabuk `innerHTML` tam düzeltmesi (görünüm birebir), CDN kitaplıkları yerelleştirildi (pinli hash + CDN yedeği), sunucu köprüsü (`services/api` soru + izinli kare), tarama profilleri, IP kamerada yerel YOLO, kadraj konumu anlatımı, konuşma hızı, karşılama balonu
+- [x] Katman v5: onaylanan nesne duyurusu, tanılama günlüğü, eşik kaydırıcısı, açık tema, PWA kurulum düğmesi, Safari OffscreenCanvas yedeği; sürüm 2.1.0
+- [ ] Sonraki iyileştirme adayları: FPS'e göre adaptif tarama aralığı, kare kaydetme/önizleme, IP telefon kaynağında köprü karelerinde yerel YOLO zamanlama, konuşma tanıma (STT) katman entegrasyonu
 - [ ] Open-vocab uygulama: ağırlık pinleri sandbox dışı doğrulanıp CI'da yeşil olduktan sonra adapter + karttan açma
 - [ ] YOLO11s model seçeneği (pinli ağırlık doğrulaması sonrası)
 

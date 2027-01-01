@@ -1,5 +1,12 @@
 # Test Raporu
 
+## 2026-12-31 (güncelleme 6) — Katman v5: duyurular, günlük, eşik kaydırıcısı, tema
+
+- Onaylanan nesneler artık duyuruluyor (balon + isteğe bağlı ses; karttan kapatılabilir) ve tanılama günlüğüne yazılıyor.
+- Kart: eşik kaydırıcısı (profil üstü geçersiz kılma + sıfırlama), açık tema seçeneği, PWA "Ana Ekrana Ekle" düğmesi, son 12 olaylık günlük.
+- `adapters.js`: OffscreenCanvas olmayan tarayıcılarda canvas yedeği (Safari uyumu).
+- Sürüm 2.1.0; README canlı site + katman durumuyla güncellendi.
+
 ## 2026-12-31 (güncelleme 5) — Katman v4: kabuk güvenlik düzeltmesi + sunucu köprüsü
 
 - Kabuk `app.js`: 5 `innerHTML` noktası DOM API'sine çevrildi (kamera seçici, toggle düğmesi, nesne/kişi listeleri; Sil düğmeleri addEventListener) — OM-005 kabukta da kapandı; statik test artık kabuk dosyalarını da kapsıyor. Yüz model URL'si `./vendor/models`.
