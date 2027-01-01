@@ -1,5 +1,5 @@
 /**
- * Oculus Mini 2 — Üst Katman (v2-enhance.9)
+ * Oculus Mini 2 — Üst Katman (v2-enhance.10)
  *
  * V1 kabuğu (görünüm birebir; `app.js` innerHTML + CDN noktaları
  * güvenlik için düzeltildi — bkz. docs/design.md) değiştirilmeden
@@ -23,12 +23,13 @@
  * v7: kaydedilen kareye algılama kutuları + Türkçe etiket/güven yakma.
  * v8: STT tanıma dili cihaz dilinden (`navigator.language`).
  * v9: kaydedilen kareye tarih/saat damgası yakma.
+ * v10: adaptif aralık yüzdesi durum satırında; zaman damgalı indirme adı.
  */
 
 import { ObjectMemory, routeIntent, scrubFakePrecision, extractSettingsSecret, DEFAULT_CONFIG, Tracker, toTurkishLabel, formatObjectPosition } from '../packages/core/src/index.js';
 import { YoloDetector } from './src/adapters.js';
 
-const LAYER_VERSION = '2.0.0-enhance.9';
+const LAYER_VERSION = '2.0.0-enhance.10';
 const V1_OBJECTS_KEY = 'anikolye_objects_v1'; // V1 app.js LS_KEYS.OBJECTS
 const V2_RELEASES_URL = 'https://github.com/YanlisDegil/OculusMini2/releases';
 const BASE_CONF = DEFAULT_CONFIG.confidenceThreshold; // 0,25
@@ -1004,7 +1005,11 @@ function restartLocalTimer() {
 
 function localStatusLine() {
   const profile = getProfile();
-  const adaptiveNote = localState.adaptiveMs && localState.adaptiveMs !== profile.scanMs ? ' (adaptif)' : '';
+  let adaptiveNote = '';
+  if (localState.adaptiveMs && localState.adaptiveMs !== profile.scanMs) {
+    const adaptivePct = Math.round(((localState.adaptiveMs / profile.scanMs) - 1) * 100);
+    adaptiveNote = adaptivePct > 0 ? ` (adaptif +%${adaptivePct})` : ' (adaptif)';
+  }
   return localState.on
     ? `Yerel YOLO açık · profil: ${profile.name} · güven eşiği ${confTr()} · tarama aralığı ${effectiveScanMs()} ms${adaptiveNote} (hız ölçülüyor)`
     : `Yerel YOLO kapalı · güven eşiği ${confTr()} (V1 algılama aktif)`;
@@ -1401,6 +1406,10 @@ async function injectStatusCard() {
     frameImg.src = url;
     frameImg.hidden = false;
     frameLink.href = url;
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    frameLink.setAttribute('download',
+      `om2-kare-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.jpg`);
     frameLink.hidden = false;
     const drawn = shot ? shot.drawn : 0;
     logEvent('kare', drawn > 0

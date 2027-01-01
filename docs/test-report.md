@@ -1,5 +1,11 @@
 # Test Raporu
 
+## 2026-12-31 (güncelleme 11) — Katman v10: adaptif yüzde, damgalı indirme adı
+
+- Durum satırı adaptif tarama artışını yüzde gösterir (`(adaptif +%N)`); profil aralığı taban alınır.
+- İndirilen kare adı zaman damgalı: `om2-kare-YYYYMMDD-HHMMSS.jpg`.
+- Katman `2.0.0-enhance.10`; servis işçisi kabuk v14.
+
 ## 2026-12-31 (güncelleme 10) — Katman v9: kareye zaman damgası
 
 - `captureAnnotatedFrame` artık karenin sol altına yerel tarih/saat damgası (`stampText`) yakıyor; yalnızca yerel indirmede.

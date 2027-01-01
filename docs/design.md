@@ -65,6 +65,9 @@ styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
     dili (`navigator.language`, yedek `tr-TR`); yanıt sesi Türkçe kalır.
 24. **Zaman damgası (v9):** kutulu kareye tarih/saat damgası yakılır;
     kaydedilen görüntü kendi başına kanıtlanabilir olur.
+25. **Adaptif yüzde + damgalı ad (v10):** durum satırı adaptif aralığın
+    profil üzerine artışını yüzde gösterir (`+%N`); indirilen kare adı
+    `om2-kare-YYYYMMDD-HHMMSS.jpg` biçiminde zaman damgalıdır.
 
 ## Bilinen gerilemeler / sınırlar
 
@@ -81,7 +84,7 @@ styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
 ## Birebir olmayan, V2'de korunan dosyalar
 
 - `manifest.json` — V2 PNG ikon seti. Görsel fark üretmez.
-- `sw.js` — V2 servis işçisi (kabuk sürüm v13).
+- `sw.js` — V2 servis işçisi (kabuk sürüm v14).
 - `src/adapters.js`, `packages/core/`, `services/api/` — V2 çekirdeği + API.
 
 ## Not
