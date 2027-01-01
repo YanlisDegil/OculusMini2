@@ -102,7 +102,14 @@ export class ModelMissingError extends Error {
 }
 
 export class YoloDetector {
-  constructor() { this.available = false; this.label = 'YOLO11n (yerel)'; this.session = null; this.ort = null; }
+  /** @param {string} [modelFile] vendor altındaki ONNX dosyası (varsayılan hızlı model) */
+  constructor(modelFile = 'yolo11n.onnx') {
+    this.available = false;
+    this.modelFile = modelFile;
+    this.label = modelFile.includes('11s') ? 'YOLO11s (yerel)' : 'YOLO11n (yerel)';
+    this.session = null;
+    this.ort = null;
+  }
   async init() {
     // Runtime ve model dosyaları vendor/ altında (scripts/fetch-models.mjs)
     let ortMod;
@@ -111,12 +118,12 @@ export class YoloDetector {
     } catch {
       throw new ModelMissingError('vendor/ort.all.min.mjs');
     }
-    const modelProbe = await fetch('../vendor/yolo11n.onnx', { method: 'HEAD' }).catch(() => null);
-    if (!modelProbe || !modelProbe.ok) throw new ModelMissingError('vendor/yolo11n.onnx');
+    const modelProbe = await fetch(`../vendor/${this.modelFile}`, { method: 'HEAD' }).catch(() => null);
+    if (!modelProbe || !modelProbe.ok) throw new ModelMissingError(`vendor/${this.modelFile}`);
     this.ort = ortMod;
     ortMod.env.wasm.wasmPaths = new URL('../vendor/', location.href).href;
     ortMod.env.wasm.numThreads = 1;
-    this.session = await ortMod.InferenceSession.create(new URL('../vendor/yolo11n.onnx', location.href).href, {
+    this.session = await ortMod.InferenceSession.create(new URL(`../vendor/${this.modelFile}`, location.href).href, {
       executionProviders: ['wasm'],
     });
     this.available = true;

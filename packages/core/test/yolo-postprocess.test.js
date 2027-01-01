@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { yoloOutputToDetections, nms, letterboxParams, iou } from '../src/yolo-postprocess.js';
+import { yoloOutputToDetections, nms, letterboxParams, iou, aspectPlausible } from '../src/yolo-postprocess.js';
 
 test('letterbox: en-boy oranı korunur, kareye ortalanır', () => {
   const lb = letterboxParams(1280, 720);
@@ -52,4 +52,18 @@ test('yolo çıktısı transpoze [1,N,84] de işlenir', () => {
   const dets = yoloOutputToDetections(data, { dims: [1, 2, 84], srcW: 640, srcH: 640 });
   assert.equal(dets.length, 1);
   assert.equal(dets[0].label, 'chair');
+});
+
+// v14: en-boy oranı akıl kontrolü (saha: kapı → "sörf tahtası" yanlış etiketini eler)
+test('v14: en-boy oranı imkânsız etiketi eler, makul olanı bırakır', () => {
+  const doorBox = { x: 0.3, y: 0.05, w: 0.2, h: 0.6 }; // gerçek oran ~0,33 (karede)
+  assert.equal(aspectPlausible('surfboard', doorBox, 1), true, 'ince uzun kutu sörf tahtası olabilir');
+  const wideBox = { x: 0.2, y: 0.3, w: 0.55, h: 0.35 }; // oran ~1,57
+  assert.equal(aspectPlausible('surfboard', wideBox, 1), false, 'geniş kutu sörf tahtası olamaz');
+  assert.equal(aspectPlausible('dining table', wideBox, 1), true, 'geniş kutu masa olabilir');
+  assert.equal(aspectPlausible('dining table', doorBox, 1), false, 'uzun ince kutu masa olamaz');
+  assert.equal(aspectPlausible('person', wideBox, 1), true, 'kuralı olmayan sınıf elenmez');
+  // 16:9 karede normalize oran gerçek oranın ~(9/16)'sı görünür; frameAspect düzeltiyor
+  assert.equal(aspectPlausible('surfboard', { x: 0.4, y: 0.2, w: 0.12, h: 0.5 }, 16 / 9), false,
+    '16:9 düzeltmesiyle oran 0,43 > 0,42 sınırı → elenir');
 });

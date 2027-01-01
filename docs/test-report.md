@@ -1,5 +1,11 @@
 # Test Raporu
 
+## 2026-12-31 (güncelleme 15) — Katman v14: oran kontrolü, model seçimi, kadans, ses, günlük
+
+- Kullanıcı geri bildirimiyle: (1) en-boy oranı kontrolü eklendi (`aspectPlausible` + birim test; kapıya "sörf tahtası" gibi şeklen imkânsız etiketler elenir), (4) model seçimi — varsayılan hızlı YOLO11n, YOLO11s varsa seçilebilir ve yoksa 11n'e düşülür, (11) tarama 5 ms tabanla başlar, gerçek kadans durum satırında gösterilir, ısınmada aralık uzar, (6 yerine) ses iyileştirildi — en iyi Türkçe ses seçimi + cümle cümle okuma, (12) tanılama günlüğü indirme.
+- Ertelenenler: MobileNet çapraz doğrulama ve kırpma-yeniden sınıflandırma (sonraki katman), titreşim (beklemede). Reddedilenler: periyodik sahne özeti, konum hafızası, ağ göstergesi.
+- Katman `2.0.0-enhance.14`; servis işçisi kabuk v18. Toplam test 79.
+
 ## 2026-12-31 (güncelleme 14) — Katman v13: algoritma (etiket oylaması, kutu biçimi düzeltmesi)
 
 - Tracker: son 6 gözlemde puan-ağırlıklı etiket oylaması + EWMA güven (α=0,45); farklı etiket IoU ≥ 0,45 ile aynı track'e bağlanabilir, çoğunluk etiketi belirler. 2 yeni birim testi (toplam 78).
