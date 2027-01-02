@@ -20,7 +20,8 @@ Her iş; değişen dosyalar, test ve kalan risk ile kapanır. "UI bitti" yerine 
 - [x] Katman v12: görsel cila — cam efektli degrade kart, degrade düğmeler, yuvarlak köşeli/yüzdeli kutular (kabuk düzeni aynı)
 - [x] Katman v13: algoritma — tracker'da puan-ağırlıklı etiket oylaması + EWMA güven; kutu biçimi hatası düzeltildi (çakışma bastırma + kutulu kare yakma artık gerçekten çalışıyor)
 - [x] Katman v14: en-boy oranı kontrolü; model seçimi (varsayılan hızlı 11n, 11s varsa); tarama 5 ms taban + ölçülen kadans; Türkçe ses seçimi + cümleli okuma; tanılama günlüğü indirme
-- [ ] Sonraki iyileştirme adayları: MobileNet çapraz doğrulama, kırpıp yakınlaştırarak yeniden sınıflandırma, köprü (telefon) karesinde yerel YOLO zamanlama ölçümü, kişiler listesini dışa aktarma (kullanıcı isterse), titreşim geri bildirimi (kullanıcı beklemeye aldı)
+- [x] Katman v15: kırp-yakınlaştır yeniden sınıflandırma + MobileNet çapraz doğrulama (kayıt erteleme)
+- [ ] Sonraki iyileştirme adayları: YOLO11s ağırlıklarını pinli hash ile pakete ekleme, köprü (telefon) karesinde yerel YOLO zamanlama ölçümü, kişiler listesini dışa aktarma (kullanıcı isterse), titreşim geri bildirimi (kullanıcı beklemeye aldı), kare önizlemede kutu sayısını gösterme
 - [ ] Open-vocab uygulama: ağırlık pinleri sandbox dışı doğrulanıp CI'da yeşil olduktan sonra adapter + karttan açma
 - [ ] YOLO11s model seçeneği (pinli ağırlık doğrulaması sonrası)
 
