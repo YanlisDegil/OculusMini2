@@ -90,6 +90,11 @@ styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
     satırında ölçülerek gösterilir, ısınmada aralık 2,5 sn'ye uzayabilir);
     TTS en iyi Türkçe sesi seçip cümle cümle okur; tanılama günlüğü
     `.txt` indirilebilir.
+30. **Kırpma + çapraz doğrulama (v15):** küçük/kararsız algılamaların bölgesi
+    kırpılıp büyütülerek yeniden çıkarım yapılır (`reclassifyCrops`, kare
+    başına en çok 2); kayda aday track'lerin bölgesi MobileNet ile
+    denetlenir, güçlü uyumsuzlukta kayıt ertelenir (`crossCheckBlocked`).
+    İki adım da başarısızsa özgün sonuç korunur; kutular etkilenmez.
 
 ## Bilinen gerilemeler / sınırlar
 
@@ -106,7 +111,7 @@ styles `3c405a1b…02d64`, icon `75f10c5d…4079` (tam değerler testte).
 ## Birebir olmayan, V2'de korunan dosyalar
 
 - `manifest.json` — V2 PNG ikon seti. Görsel fark üretmez.
-- `sw.js` — V2 servis işçisi (kabuk sürüm v18).
+- `sw.js` — V2 servis işçisi (kabuk sürüm v19).
 - `src/adapters.js`, `packages/core/`, `services/api/` — V2 çekirdeği + API.
 
 ## Not

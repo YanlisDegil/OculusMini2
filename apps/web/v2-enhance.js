@@ -1,5 +1,5 @@
 /**
- * Oculus Mini 2 — Üst Katman (v2-enhance.14)
+ * Oculus Mini 2 — Üst Katman (v2-enhance.15)
  *
  * V1 kabuğu (görünüm birebir; `app.js` innerHTML + CDN noktaları
  * güvenlik için düzeltildi — bkz. docs/design.md) değiştirilmeden
@@ -34,12 +34,14 @@
  * v14: en-boy oranı akıl kontrolü; model seçimi (varsayılan hızlı 11n);
  * tarama 5 ms tabanla başlar (kadans ölçülür); en iyi Türkçe ses +
  * cümleli okuma; tanılama günlüğü indirme.
+ * v15: kırp-yakınlaştır yeniden sınıflandırma (küçük/kararsız nesneler) ve
+ * MobileNet çapraz doğrulaması (güçlü uyumsuzlukta kaydı erteleme).
  */
 
 import { ObjectMemory, routeIntent, scrubFakePrecision, extractSettingsSecret, DEFAULT_CONFIG, Tracker, toTurkishLabel, formatObjectPosition, iou, aspectPlausible } from '../packages/core/src/index.js';
 import { YoloDetector } from './src/adapters.js';
 
-const LAYER_VERSION = '2.0.0-enhance.14';
+const LAYER_VERSION = '2.0.0-enhance.15';
 const V1_OBJECTS_KEY = 'anikolye_objects_v1'; // V1 app.js LS_KEYS.OBJECTS
 const V2_RELEASES_URL = 'https://github.com/YanlisDegil/OculusMini2/releases';
 const BASE_CONF = DEFAULT_CONFIG.confidenceThreshold; // 0,25
@@ -759,6 +761,7 @@ const localState = {
   tickTimes: [],
   recordedAt: new Map(),
   mobilenetPromise: null,
+  cropCheckAt: new Map(),
   lastClsAt: 0,
   errorShown: false,
   statusEl: null,
@@ -892,7 +895,7 @@ function recordConfFloor() {
 }
 
 /** Onaylanan (streak ≥ 2) track'leri V1 nesne deposuna yazar; yeni etiketleri döndürür. */
-function recordConfirmed(tracks) {
+function recordConfirmed(tracks, blockedLabels = new Set()) {
   const now = Date.now();
   const floor = recordConfFloor();
   const fresh = tracks.filter((t) => t.streak >= 2 && t.misses === 0 && (t.score || 0) >= floor);
@@ -907,6 +910,7 @@ function recordConfirmed(tracks) {
   const newly = [];
   for (const track of fresh) {
     const labelTr = toTurkishLabel(track.label);
+    if (blockedLabels.has(labelTr)) continue; // çapraz doğrulama erteledi (v15)
     if ((now - (localState.recordedAt.get(labelTr) || 0)) < RECORD_COOLDOWN_MS) continue;
     localState.recordedAt.set(labelTr, now);
     objs.unshift({
@@ -1069,6 +1073,122 @@ async function mobilenetTopLabel() {
   return null;
 }
 
+/**
+ * Algılama kutusunun bölgesini bağlam payıyla kırpar ve büyütür (v15).
+ * Küçük nesneler yakınlaştırılınca daha doğru sınıflandırılır.
+ */
+function cropCanvasFor(el, bbox) {
+  const srcW = el.videoWidth || el.naturalWidth || 0;
+  const srcH = el.videoHeight || el.naturalHeight || 0;
+  if (!srcW || !srcH || !bbox) return null;
+  const pad = 0.12;
+  let sx = (bbox.x - bbox.w * pad) * srcW;
+  let sy = (bbox.y - bbox.h * pad) * srcH;
+  let sw = bbox.w * (1 + 2 * pad) * srcW;
+  let sh = bbox.h * (1 + 2 * pad) * srcH;
+  sx = Math.max(0, sx);
+  sy = Math.max(0, sy);
+  if (sx + sw > srcW) sw = srcW - sx;
+  if (sy + sh > srcH) sh = srcH - sy;
+  if (sw < 8 || sh < 8) return null;
+  const scale = Math.min(4, Math.max(1, 224 / Math.min(sw, sh)));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(sw * scale));
+  canvas.height = Math.max(1, Math.round(sh * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  try {
+    ctx.drawImage(el, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Kırpı-yakınlaştır ile yeniden sınıflandırma (v15, madde 3):
+ * küçük ve kararsız (güven < 0,70) algılamalarda bölge kırpılıp büyütülür;
+ * kırpımdaki en güçlü etiket özgün etiketi belirgin farkla geçerse değiştirilir.
+ */
+async function reclassifyCrops(dets, el) {
+  if (!localState.detector || dets.length === 0) return dets;
+  const frameAspect = (el.videoWidth && el.videoHeight)
+    ? el.videoWidth / el.videoHeight
+    : (el.naturalWidth && el.naturalHeight ? el.naturalWidth / el.naturalHeight : 1);
+  const out = [...dets];
+  const order = out
+    .map((d, i) => i)
+    .filter((i) => {
+      const d = out[i];
+      const area = (d.bbox?.w || 0) * (d.bbox?.h || 0);
+      return d.score < 0.7 && area < 0.12;
+    })
+    .sort((a, b) => out[a].score - out[b].score);
+  let budget = 2;
+  for (const idx of order) {
+    if (budget-- <= 0) break;
+    const det = out[idx];
+    const crop = cropCanvasFor(el, det.bbox);
+    if (!crop) continue;
+    try {
+      const cropDets = await localState.detector.detect(crop, effectiveConf());
+      if (cropDets.length === 0) continue;
+      const top = cropDets.reduce((m, d) => (d.score > m.score ? d : m), cropDets[0]);
+      const same = cropDets.find((d) => d.label === det.label);
+      const sameScore = same ? same.score : 0;
+      if (top.label !== det.label
+        && top.score >= 0.4
+        && top.score >= sameScore + 0.15
+        && aspectPlausible(top.label, det.bbox, frameAspect)) {
+        logEvent('crop', `etiket düzeltildi: ${toTurkishLabel(top.label)} (önce: ${toTurkishLabel(det.label)})`);
+        out[idx] = { ...det, label: top.label, score: Math.min(det.score, top.score) };
+      }
+    } catch {
+      /* kırpma çıkarımı başarısızsa özgün etiket kalır */
+    }
+  }
+  return out;
+}
+
+/**
+ * MobileNet çapraz doğrulaması (v15, madde 2): kayda aday track'lerin bölgesi
+ * sınıflandırıcıyla denetlenir; sınıflandırıcı güçlü biçimde (≥ %55) farklı bir
+ * Türkçe etikete işaret ederse kayıt o karede ertelenir (kutular etkilenmez).
+ */
+async function crossCheckBlocked(candidates, el) {
+  const blocked = new Set();
+  if (typeof window.mobilenet === 'undefined' || candidates.length === 0) return blocked;
+  const now = Date.now();
+  let budget = 2;
+  for (const t of candidates) {
+    if (budget-- <= 0) break;
+    const key = `${t.trackId}:${t.label}`;
+    if (now - (localState.cropCheckAt.get(key) || 0) < 4000) continue;
+    localState.cropCheckAt.set(key, now);
+    const crop = cropCanvasFor(el, t.bbox);
+    if (!crop) continue;
+    try {
+      if (!localState.mobilenetPromise) {
+        localState.mobilenetPromise = window.mobilenet.load({ version: 2, alpha: 1.0 });
+      }
+      const model = await localState.mobilenetPromise;
+      const preds = await model.classify(crop, 3);
+      const top = preds && preds[0];
+      if (!top || top.probability < 0.55) continue;
+      const clsTr = imagenetTr(top.className);
+      if (!clsTr) continue;
+      const yoloTr = toTurkishLabel(t.label);
+      if (clsTr !== yoloTr) {
+        blocked.add(yoloTr);
+        logEvent('çapraz', `kayıt ertelendi: YOLO "${yoloTr}", sınıflandırıcı "${clsTr}"`);
+      }
+    } catch {
+      localState.mobilenetPromise = null;
+    }
+  }
+  return blocked;
+}
+
 async function tickOnce() {
   const el = frameEl();
   if (!localState.on || !localState.detector || !el) return localState.lastTracks;
@@ -1086,10 +1206,15 @@ async function tickOnce() {
       ? el.videoWidth / el.videoHeight
       : (el.naturalWidth && el.naturalHeight ? el.naturalWidth / el.naturalHeight : 1);
     const plausible = dets.filter((d) => aspectPlausible(d.label, d.bbox, frameAspect));
-    const { tracks } = localState.tracker.update(suppressOverlaps(plausible));
+    const verified = await reclassifyCrops(suppressOverlaps(plausible), el);
+    const { tracks } = localState.tracker.update(verified);
     localState.lastTracks = tracks;
     drawTracks(tracks, el);
-    const freshLabels = recordConfirmed(tracks);
+    // Çapraz doğrulama (v15): kayda adaylar sınıflandırıcıyla denetlenir
+    const floorNow = recordConfFloor();
+    const candidates = tracks.filter((t) => t.streak >= 2 && t.misses === 0 && (t.score || 0) >= floorNow);
+    const blocked = await crossCheckBlocked(candidates, el);
+    const freshLabels = recordConfirmed(tracks, blocked);
     if (freshLabels.length > 0) {
       logEvent('algılama', `kaydedildi: ${freshLabels.join(', ')}`);
       if (announceEnabled()) {

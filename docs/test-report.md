@@ -1,5 +1,11 @@
 # Test Raporu
 
+## 2026-12-31 (güncelleme 16) — Katman v15: kırpma yeniden sınıflandırma + MobileNet çapraz doğrulama
+
+- Madde 3: `cropCanvasFor` + `reclassifyCrops` — küçük/kararsız algılamalarda bölge kırpılıp büyütülür, kırpımdaki güçlü etiket farkı etiketi düzeltir (en çok 2/kare; oran kontrolüyle çelişen düzeltme uygulanmaz).
+- Madde 2: `crossCheckBlocked` — kayda aday track'lerin bölgesi MobileNet ile denetlenir; sınıflandırıcı ≥ %55 ile farklı Türkçe etikete işaret ederse kayıt o turda ertelenir ve günlüğe yazılır (track başına 4 sn önbellek).
+- Katman `2.0.0-enhance.15`; servis işçisi kabuk v19. Davranış cihazda doğrulanacak; başarısızlık özgün sonucu korur.
+
 ## 2026-12-31 (güncelleme 15) — Katman v14: oran kontrolü, model seçimi, kadans, ses, günlük
 
 - Kullanıcı geri bildirimiyle: (1) en-boy oranı kontrolü eklendi (`aspectPlausible` + birim test; kapıya "sörf tahtası" gibi şeklen imkânsız etiketler elenir), (4) model seçimi — varsayılan hızlı YOLO11n, YOLO11s varsa seçilebilir ve yoksa 11n'e düşülür, (11) tarama 5 ms tabanla başlar, gerçek kadans durum satırında gösterilir, ısınmada aralık uzar, (6 yerine) ses iyileştirildi — en iyi Türkçe ses seçimi + cümle cümle okuma, (12) tanılama günlüğü indirme.
